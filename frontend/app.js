@@ -1,0 +1,2199 @@
+const state = {
+  view: "dashboard",
+  activeChatId: null,
+  pendingImageB64: "",
+  pendingImageName: "",
+  dealStatus: "ALL",
+  itemStatus: "APPROVED",
+  reviewRating: 0,
+  pollTimer: null,
+  autoSimTimer: null,
+  lastAlertsCount: null,
+  soundAlerts: true,
+  automationCache: null,
+  warehouseShelves: [],
+  itemsList: [],
+  whSearchTimer: null,
+  lastDashDeals: null,
+  isDemo: false,
+  theme: "obsidian",
+  sparkHistory: [0, 0, 0, 0, 0, 0, 0, 0],
+  onboarding: { welcome_done: true, tour_done: true, completed_quests: [], quests_hidden: false },
+  activeQuestId: null,
+  activeQuestStep: 0,
+  activeQuestFinished: false,
+  welcomeSlide: 0,
+  tourIndex: -1,
+};
+
+const PRACTICE_QUESTS = [
+  {
+    id: "load_stock",
+    tag: "Склад · 3 шага",
+    title: "Загрузить склад и проверить защиту от дублей",
+    whySummary: "Чтобы бот сам выдавал ключи и аккаунты 24/7 и никогда не отправил один ключ двум покупателям.",
+    doneSummary: "Отлично! Теперь вы знаете, как пачкой загружать товары, как бот сам сортирует их по полкам и блокирует дубли.",
+    steps: [
+      {
+        view: "warehouse",
+        target: "#btn-wh-demo-fill",
+        doText: "Нажмите «Вставить пример» в блоке «Приёмка товара» (или введите свои строки ниже).",
+        whyText: "В примере смешаны ключи XXXX-XXXX, аккаунты login:pass, гифт-ссылка и промокод — так вы увидите, как бот разбирает разнородный список за секунду.",
+        trigger: "wh:fill",
+      },
+      {
+        view: "warehouse",
+        target: "#wh-ingest-form button[type='submit']",
+        doText: "Нажмите кнопку «Принять на склад».",
+        whyText: "Бот автоматически определит формат каждой строки и разложит их по нужным полкам («Ключи», «Аккаунты», «Гифты», «Коды») без ручной сортировки.",
+        trigger: "wh:ingest_added",
+      },
+      {
+        view: "warehouse",
+        target: "#btn-wh-demo-fill",
+        doText: "Проверьте анти-дубль: снова нажмите «Вставить пример» и «Принять на склад».",
+        whyText: "Бот сравнит строки со складом и журналом прошлых выдач и отклонит все дубли — вы никогда случайно не продадите использованный ключ повторно.",
+        trigger: "wh:ingest_dupes",
+      },
+    ],
+  },
+  {
+    id: "setup_cost_tpl",
+    tag: "Прибыль · 3 шага",
+    title: "Настроить себестоимость и шаблон выдачи",
+    whySummary: "Чтобы видеть реальную чистую прибыль и ROI %, а покупателям отправлять красивое сообщение с их ником.",
+    doneSummary: "Готово! Теперь все будущие выдачи с этой полки будут учитывать себестоимость в отчёте ROI и уходить по вашему шаблону.",
+    steps: [
+      {
+        view: "warehouse",
+        target: "#wh-shelves-grid .shelf-card button",
+        doText: "В разделе «Склад» нажмите «Цена и шаблон» на карточке любой полки.",
+        whyText: "У каждой категории товаров своя закупочная цена и своя инструкция активации — они задаются индивидуально для каждой полки.",
+        trigger: "wh:shelf_open",
+      },
+      {
+        view: "warehouse",
+        target: "#m-sh-cost",
+        doText: "Впишите «Себестоимость 1 шт.» больше нуля (например, 150) и при желании свой «Шаблон выдачи».",
+        whyText: "Себестоимость вычитается из выручки для расчёта чистой прибыли и ROI %, а переменные {buyer} и {payload} подставятся в чат автоматически.",
+        trigger: "wh:shelf_cost_filled",
+      },
+      {
+        view: "warehouse",
+        target: "#m-sh-save",
+        doText: "Нажмите «Сохранить полку».",
+        whyText: "Настройки сразу вступают в силу для всех новых оплаченных заказов с этой полки.",
+        trigger: "wh:shelf_saved",
+      },
+    ],
+  },
+  {
+    id: "sim_or_deal",
+    tag: "Автовыдача · 3 шага",
+    title: "Провести автоматическую сделку в симуляторе",
+    whySummary: "Чтобы лично проверить весь цикл продажи от оплаты до выдачи и расчёта прибыли до подключения реального аккаунта.",
+    doneSummary: "Супер! Вы прошли полный путь сделки: оплата → автовыдача со склада → контроль в сделках → пересчёт прибыли в отчёте.",
+    steps: [
+      {
+        view: "dashboard",
+        target: "#demo-sim-bar button[onclick*='deal']",
+        doText: "На «Мониторе» нажмите «+ Сделка» в панели «Симулятор демо-режима».",
+        whyText: "Симулятор создаст тестовую оплату, а бот сам подберёт подходящую полку, спишет товар, отправит его покупателю и обновит график активности.",
+        trigger: "sim:deal",
+      },
+      {
+        view: "deals",
+        target: ".nav-item[data-view='deals']",
+        doText: "Перейдите в раздел «Сделки» в левом меню.",
+        whyText: "Здесь хранятся все заказы со статусами оплаты и выдачи: можно вручную подтвердить сделку, открыть чат или оформить возврат/жалобу.",
+        trigger: "view:deals",
+      },
+      {
+        view: "reviews",
+        target: ".nav-item[data-view='reviews']",
+        doText: "Перейдите в раздел «Отзывы и прибыль».",
+        whyText: "В таблице «Продажи и чистая прибыль» видно реальный заработок за вычетом себестоимости со склада и процент ROI за сутки, неделю, месяц и всё время.",
+        trigger: "view:reviews",
+      },
+    ],
+  },
+  {
+    id: "market_spy",
+    tag: "Продажи · 3 шага",
+    title: "Сравнить цены с конкурентами и обойти их",
+    whySummary: "Чтобы не терять покупателей из-за цены выше рынка на 10–30 ₽ и быстро ставить самую выгодную цену.",
+    doneSummary: "Отлично! Теперь вы умеете проверять рынок по любому лоту и обновлять цену под конкурентов в один клик.",
+    steps: [
+      {
+        view: "items",
+        target: ".nav-item[data-view='items']",
+        doText: "Откройте раздел «Товары и рынок» в левом меню.",
+        whyText: "Здесь собраны ваши активные, проданные и истёкшие лоты с просмотрами, приоритетом и кнопками быстрого поднятия.",
+        trigger: "view:items",
+      },
+      {
+        view: "items",
+        target: "#items-tbody .btn-accent",
+        doText: "Нажмите кнопку «Рынок» в строке любого активного товара.",
+        whyText: "Анализатор покажет цены конкурентов, вашу позицию в выдаче (#1, #2, #3), минимальную/среднюю цену и предложит цену на 1 ₽ ниже лидера.",
+        trigger: "market:open",
+      },
+      {
+        view: "items",
+        target: "#m-apply-rec",
+        doText: "Нажмите «Применить рекомендованную цену» в открывшемся окне.",
+        whyText: "Цена обновится мгновенно без ручного редактирования — ваш лот поднимется выше конкурентов и соберёт больше заказов.",
+        trigger: "market:apply",
+      },
+    ],
+  },
+  {
+    id: "auto_rules",
+    tag: "Автоматизация · 2 шага",
+    title: "Включить фоновую автоматизацию продаж",
+    whySummary: "Чтобы бот сам поднимал лоты, восстанавливал проданные позиции и отвечал покупателям в нерабочее время.",
+    doneSummary: "Готово! Движок автоматизации сразу подхватил ваши настройки и будет применять их в фоне.",
+    steps: [
+      {
+        view: "automation",
+        target: ".nav-item[data-view='automation']",
+        doText: "Откройте раздел «Автоматизация» в левом меню.",
+        whyText: "В одном месте собраны тумблеры автоподнятия, автовосстановления, автовывода, чёрного списка, ночного графика и !команд.",
+        trigger: "view:automation",
+      },
+      {
+        view: "automation",
+        target: "#btn-save-toggles",
+        doText: "Включите или измените нужные переключатели в «Основных настройках» и нажмите «Сохранить настройки».",
+        whyText: "После сохранения планировщик сразу начнёт выполнять выбранные действия по расписанию без перезапуска приложения.",
+        trigger: "auto:save",
+      },
+    ],
+  },
+  {
+    id: "diag_backup",
+    tag: "Надёжность · 3 шага",
+    title: "Проверить систему и сохранить резервную копию",
+    whySummary: "Чтобы перед реальными продажами убедиться в исправности папок/склада и иметь безопасный бэкап всех правил.",
+    doneSummary: "Система проверена, бэкап сохранён! Файл .json не содержит секретных cookie — им удобно переносить настройки на другой ПК.",
+    steps: [
+      {
+        view: "profile",
+        target: ".nav-item[data-view='profile']",
+        doText: "Перейдите в раздел «Профиль и система».",
+        whyText: "Здесь находятся вывод средств, переключение стиля интерфейса, диагностика, бэкапы и подключённые плагины.",
+        trigger: "view:profile",
+      },
+      {
+        view: "profile",
+        target: "#btn-run-diag",
+        doText: "Нажмите «Проверить систему» в блоке «Диагностика и резервные копии».",
+        whyText: "Диагностика проверит права записи в папки данных, целостность конфигов и состояние склада — вы заранее увидите любую проблему.",
+        trigger: "sys:diag",
+      },
+      {
+        view: "profile",
+        target: "#btn-export-backup",
+        doText: "Нажмите «Скачать копию».",
+        whyText: "Сохранится резервная копия всех полок склада, шаблонов, ЧС и правил автоматизации (без секретных токенов и cookie).",
+        trigger: "sys:backup",
+      },
+    ],
+  },
+];
+
+const THEME_ALIASES = {
+  raycast: "obsidian",
+  binance: "terminal",
+  apple: "light",
+  supabase: "emerald",
+};
+
+const THEME_META = {
+  obsidian: { label: "Обсидиан", color: "#07080a" },
+  terminal: { label: "Терминал", color: "#0b0e11" },
+  light: { label: "Светлая", color: "#f5f5f7" },
+  emerald: { label: "Изумруд", color: "#111111" },
+};
+
+const VIEW_TITLES = {
+  dashboard: "Монитор",
+  warehouse: "Склад",
+  chats: "Чаты",
+  deals: "Сделки",
+  items: "Товары и рынок",
+  reviews: "Отзывы и прибыль",
+  automation: "Автоматизация",
+  profile: "Профиль и система",
+};
+
+function applyTheme(theme, persist = false) {
+  const mapped = THEME_ALIASES[theme] || theme;
+  const key = THEME_META[mapped] ? mapped : "obsidian";
+  state.theme = key;
+  document.documentElement.dataset.theme = key;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute("content", THEME_META[key].color);
+  try {
+    localStorage.setItem("pw_theme", key);
+  } catch (e) {}
+  document.querySelectorAll("[data-set-theme]").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.setTheme === key);
+  });
+  if (persist) {
+    api("/api/ui/theme", { method: "POST", body: JSON.stringify({ theme: key }) }).catch(() => {});
+  }
+}
+
+async function api(path, options = {}) {
+  const res = await fetch(path, {
+    headers: { "Content-Type": "application/json" },
+    ...options,
+  });
+  const data = await res.json();
+  if (!res.ok || data.error) {
+    throw new Error(data.error || `HTTP ${res.status}`);
+  }
+  return data;
+}
+
+function toast(msg, isError = false) {
+  const box = document.getElementById("toast-container");
+  const el = document.createElement("div");
+  el.className = `toast ${isError ? "err" : ""}`;
+  el.textContent = msg;
+  box.appendChild(el);
+  setTimeout(() => el.remove(), 3800);
+}
+
+function playAlertChime() {
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    const ctx = new Ctx();
+    const now = ctx.currentTime;
+    [587.33, 880].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(freq, now + i * 0.1);
+      gain.gain.setValueAtTime(0.08, now + i * 0.1);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.1 + 0.18);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + i * 0.1);
+      osc.stop(now + i * 0.1 + 0.19);
+    });
+  } catch (e) {}
+}
+
+function escapeHtml(s) {
+  return String(s ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+}
+
+function icon(name) {
+  return `<svg class="i" aria-hidden="true"><use href="#i-${name}" /></svg>`;
+}
+
+function openModal(title, html, onReady) {
+  document.getElementById("modal-title").textContent = title;
+  document.getElementById("modal-body").innerHTML = html;
+  document.getElementById("modal-backdrop").classList.remove("hidden");
+  if (onReady) onReady();
+}
+
+function closeModal() {
+  document.getElementById("modal-backdrop").classList.add("hidden");
+  document.getElementById("modal-body").innerHTML = "";
+}
+
+async function initAuthScreen() {
+  const auth = await api("/api/auth/status");
+  document.getElementById("app-version").textContent = `Desktop v${auth.version}`;
+  if (auth.theme) {
+    applyTheme(auth.theme, false);
+  }
+  if (auth.onboarding) {
+    state.onboarding = {
+      welcome_done: Boolean(auth.onboarding.welcome_done),
+      tour_done: Boolean(auth.onboarding.tour_done),
+      completed_quests: Array.isArray(auth.onboarding.completed_quests) ? auth.onboarding.completed_quests : [],
+      quests_hidden: Boolean(auth.onboarding.quests_hidden),
+    };
+  }
+  renderQuestsPill();
+
+  if (auth.authenticated) {
+    enterShell(auth.account);
+    return;
+  }
+
+  endTour(false);
+  document.getElementById("login-screen").classList.remove("hidden");
+  document.getElementById("app-shell").classList.add("hidden");
+
+  const savedBox = document.getElementById("saved-login-box");
+  if (auth.has_saved_cookie) {
+    savedBox.classList.remove("hidden");
+    document.getElementById("saved-cookie-info").textContent = auth.saved_cookie_mask;
+    document.getElementById("saved-proxy-info").textContent = `Прокси: ${auth.saved_proxy_mask}`;
+  } else {
+    savedBox.classList.add("hidden");
+  }
+
+  const profBox = document.getElementById("profiles-box");
+  const profList = document.getElementById("profiles-list");
+  if (auth.profiles && auth.profiles.length > 0) {
+    profBox.classList.remove("hidden");
+    profList.innerHTML = "";
+    auth.profiles.forEach((p) => {
+      const btn = document.createElement("button");
+      btn.className = "btn btn-secondary btn-xs";
+      btn.textContent = `@${p.username} (${p.last_login})`;
+      btn.onclick = async () => {
+        try {
+          const r = await api("/api/auth/login-saved", {
+            method: "POST",
+            body: JSON.stringify({ username: p.username }),
+          });
+          enterShell(r.account);
+        } catch (e) {
+          toast(e.message, true);
+        }
+      };
+      profList.appendChild(btn);
+    });
+  } else {
+    profBox.classList.add("hidden");
+  }
+
+  document.getElementById("import-console-box").classList.toggle("hidden", !auth.can_import_console);
+
+  if (!state.onboarding.welcome_done) {
+    openWelcome(0);
+  }
+}
+
+function enterShell(acc) {
+  state.lastAlertsCount = null;
+  state.lastDashDeals = null;
+  closeWelcome(false);
+  document.getElementById("login-screen").classList.add("hidden");
+  document.getElementById("app-shell").classList.remove("hidden");
+  updateAccountHeader(acc);
+  renderQuestsPill();
+  switchView("dashboard");
+  if (state.pollTimer) clearInterval(state.pollTimer);
+  state.pollTimer = setInterval(() => {
+    api("/api/heartbeat", { method: "POST", body: "{}" }).catch(() => {});
+    loadDashboard(state.view === "dashboard");
+  }, 1500);
+
+  if (!state.onboarding.tour_done) {
+    setTimeout(() => startTour(0), 280);
+  }
+}
+
+function updateAccountHeader(acc) {
+  if (!acc) return;
+  state.isDemo = Boolean(acc.is_demo);
+  document.getElementById("acc-username").textContent = `@${acc.username}`;
+  const badge = document.getElementById("acc-badge");
+  badge.textContent = acc.is_demo ? "Демо" : "Аккаунт";
+  badge.className = `badge ${acc.is_demo ? "badge-demo" : "badge-ok"}`;
+
+  document.getElementById("acc-balance").textContent = `${Math.round(acc.balance.value)} ₽`;
+  document.getElementById("acc-balance-sub").textContent =
+    `Доступно: ${Math.round(acc.balance.available)} ₽ · Ожидание: ${Math.round(acc.balance.pending)} ₽`;
+  const balBar = document.getElementById("bal-bar-avail");
+  if (balBar) {
+    const pct = acc.balance.value > 0 ? Math.max(4, Math.min(100, Math.round((acc.balance.available / acc.balance.value) * 100))) : 0;
+    balBar.style.width = `${pct}%`;
+  }
+
+  document.getElementById("btn-toggle-pause").innerHTML = acc.paused
+    ? `${icon("play")}Возобновить`
+    : `${icon("pause")}Пауза автоматизации`;
+  const pill = document.getElementById("engine-state-pill");
+  pill.textContent = acc.paused ? "На паузе" : "Активен";
+  pill.className = `badge ${acc.paused ? "badge-warn" : "badge-ok"}`;
+  document.getElementById("demo-sim-bar").classList.toggle("hidden", !acc.is_demo);
+}
+
+function switchView(view) {
+  state.view = view;
+  const topTitle = document.getElementById("topbar-title");
+  if (topTitle) topTitle.textContent = VIEW_TITLES[view] || "WaveDesk";
+  document.querySelectorAll(".nav-item").forEach((b) => b.classList.toggle("active", b.dataset.view === view));
+  document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === `view-${view}`));
+  if (view === "dashboard") loadDashboard(true);
+  if (view === "warehouse") loadWarehouse();
+  if (view === "chats") loadChats();
+  if (view === "deals") loadDeals();
+  if (view === "items") loadItems();
+  if (view === "reviews") loadReviewsAndStats();
+  if (view === "automation") loadAutomation();
+  if (view === "profile") loadProfileAndModules();
+  emitQuestEvent(`view:${view}`);
+}
+
+window.simEvent = async (kind) => {
+  try {
+    await api("/api/demo/simulate", { method: "POST", body: JSON.stringify({ kind }) });
+    if (kind === "deal") emitQuestEvent("sim:deal");
+    setTimeout(() => loadDashboard(true), 250);
+  } catch (e) {
+    toast(e.message, true);
+  }
+};
+
+async function loadDashboard(renderLogs = true) {
+  try {
+    const d = await api("/api/dashboard");
+    updateAccountHeader(d.account);
+    state.soundAlerts = Boolean(d.ui?.sound_alerts ?? true);
+
+    if (state.lastAlertsCount !== null && d.metrics.alerts > state.lastAlertsCount) {
+      if (state.soundAlerts) playAlertChime();
+      const latest = d.logs[0];
+      if (latest) toast(latest.message);
+    }
+    state.lastAlertsCount = d.metrics.alerts;
+
+    const whSum = d.warehouse_summary || { total_stock: 0, total_issued: 0, low_alerts: [] };
+    const whBadge = document.getElementById("nav-wh-badge");
+    whBadge.textContent = whSum.total_stock;
+    whBadge.className = `badge ${whSum.low_alerts.length > 0 && whSum.total_stock > 0 ? "badge-warn" : "badge-demo"}`;
+
+    const errBanner = document.getElementById("listener-error-banner");
+    if (d.listener_error) {
+      errBanner.innerHTML = `${icon("alert")}<span>Проблема подключения к Playerok: ${escapeHtml(d.listener_error)}</span>`;
+      errBanner.classList.remove("hidden");
+    } else {
+      errBanner.classList.add("hidden");
+    }
+
+    if (!renderLogs) return;
+
+    document.getElementById("kpi-msg-in").textContent = d.metrics.messages_in;
+    document.getElementById("kpi-deals").textContent = d.metrics.deals_new;
+    document.getElementById("kpi-ad").textContent = d.metrics.auto_deliveries;
+    document.getElementById("kpi-wh").textContent = `${whSum.total_stock} / ${whSum.total_issued}`;
+    if ((d.metrics.deals_new || 0) > 0 || (d.metrics.auto_deliveries || 0) > 0) {
+      emitQuestEvent("sim:deal");
+    }
+
+    const whBar = document.getElementById("kpi-wh-bar");
+    if (whBar) {
+      const totalWh = (whSum.total_stock || 0) + (whSum.total_issued || 0);
+      whBar.style.width = totalWh > 0 ? `${Math.round((whSum.total_stock / totalWh) * 100)}%` : "0%";
+    }
+
+    const totalEvents = (d.metrics.messages_in || 0) + (d.metrics.deals_new || 0) + (d.metrics.auto_deliveries || 0);
+    const sparkTotal = document.getElementById("spark-total");
+    if (sparkTotal) sparkTotal.textContent = `${totalEvents} событий`;
+    if (state.sparkHistory[state.sparkHistory.length - 1] !== totalEvents) {
+      state.sparkHistory = [...state.sparkHistory.slice(-11), totalEvents];
+      renderSparkline(state.sparkHistory);
+    }
+
+    if (state.lastDashDeals !== d.metrics.deals_new) {
+      state.lastDashDeals = d.metrics.deals_new;
+      api("/api/reviews?rating=0")
+        .then((rev) => {
+          const all = rev.stats?.all;
+          if (!all) return;
+          const roiTxt = all.roi_pct !== null && all.roi_pct !== undefined ? `${all.roi_pct}%` : "—";
+          const el = document.getElementById("dash-roi-val");
+          if (el) el.textContent = `${all.net_profit ?? all.profit} ₽ · ROI ${roiTxt}`;
+        })
+        .catch(() => {});
+    }
+
+    const box = document.getElementById("logs-list");
+    box.innerHTML = d.logs
+      .map(
+        (l) =>
+          `<div class="log-row"><span class="log-time">${escapeHtml(l.time)}</span><span class="log-lvl lvl-${escapeHtml(l.level)}">${escapeHtml(l.level)}</span><span>${escapeHtml(l.message)}</span></div>`
+      )
+      .join("");
+  } catch (e) {}
+}
+
+// --- SMART WAREHOUSE ---
+async function loadWarehouse() {
+  try {
+    const q = document.getElementById("wh-search").value || "";
+    const d = await api(`/api/warehouse?search=${encodeURIComponent(q)}`);
+    state.warehouseShelves = d.shelves || [];
+
+    const sel = document.getElementById("wh-target-shelf");
+    const curVal = sel.value || "AUTO";
+    sel.innerHTML = `<option value="AUTO">Автоматически по формату строки</option>`;
+    d.shelves.forEach((s) => {
+      const opt = document.createElement("option");
+      opt.value = s.id;
+      opt.textContent = `Полка: ${s.name} (${s.count} шт.)`;
+      sel.appendChild(opt);
+    });
+    sel.value = Array.from(sel.options).some((o) => o.value === curVal) ? curVal : "AUTO";
+
+    const grid = document.getElementById("wh-shelves-grid");
+    grid.innerHTML = "";
+    d.shelves.forEach((sh) => {
+      const low = sh.count <= sh.low_stock_threshold;
+      const badgeCls = sh.count === 0 ? "badge-err" : low ? "badge-warn" : "badge-ok";
+      const card = document.createElement("div");
+      card.className = "card shelf-card";
+      const phrases = (sh.match_phrases || []).join(", ") || "не заданы";
+      const previewHtml = sh.preview.length
+        ? sh.preview
+            .slice(0, 6)
+            .map(
+              (val, idx) =>
+                `<div class="stock-item-row"><span>${escapeHtml(val.slice(0, 48))}</span><button class="btn btn-ghost btn-xs" aria-label="Удалить строку" onclick="delWhItem('${escapeHtml(sh.id)}',${idx})">${icon("x")}</button></div>`
+            )
+            .join("")
+        : `<div class="muted-sm">Полка пуста</div>`;
+      const costVal = Number(sh.unit_cost || 0);
+      const tplLabel = sh.delivery_template ? "свой" : "стандарт";
+      card.innerHTML = `
+        <div class="row-between">
+          <div>
+            <strong>${escapeHtml(sh.name)}</strong>
+            <div class="muted-sm">Тип: ${escapeHtml(sh.kind)} · Выдача по ${sh.default_qty} шт. · Себест.: ${costVal} ₽ · Шаблон: ${tplLabel} · Лоты: <code>${escapeHtml(phrases)}</code></div>
+          </div>
+          <span class="badge ${badgeCls}">${sh.count} шт.</span>
+        </div>
+        <div class="form-stack">${previewHtml}</div>
+        <div class="header-actions">
+          <button class="btn btn-secondary btn-xs" onclick="openShelfModalById('${escapeHtml(sh.id)}')">${icon("pencil")}Цена и шаблон</button>
+          <button class="btn btn-ghost btn-xs" onclick="clearShelf('${escapeHtml(sh.id)}')">${icon("eraser")}Очистить</button>
+          <button class="btn btn-danger-ghost btn-xs" onclick="delShelf('${escapeHtml(sh.id)}')">${icon("trash")}Удалить</button>
+        </div>
+      `;
+      grid.appendChild(card);
+    });
+
+    document.getElementById("wh-issued-tbody").innerHTML =
+      d.issued.length === 0
+        ? `<tr><td colspan="6" class="muted-sm">Выдач со склада пока не было</td></tr>`
+        : d.issued
+            .map(
+              (r) =>
+                `<tr><td class="muted-sm">${escapeHtml(r.timestamp)}</td><td>${escapeHtml(r.shelf_name)}</td><td>${escapeHtml(r.buyer)}</td><td class="mono-sm">${escapeHtml(r.deal_id)}</td><td>${escapeHtml(r.item_name)}</td><td class="mono-sm">${escapeHtml(r.payload)}</td></tr>`
+            )
+            .join("");
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+window.openShelfModalById = (shelfId) => {
+  const sh = (state.warehouseShelves || []).find((s) => s.id === shelfId) || null;
+  openShelfModal(sh);
+};
+
+window.openShelfModal = (sh = null) => {
+  const s = sh || { id: "", name: "", kind: "keys", match_phrases: [], default_qty: 1, unit_cost: 0, delivery_template: "", low_stock_threshold: 3, stop_restore_on_empty: true, out_of_stock_message: "" };
+  openModal(
+    s.id ? `Полка: ${s.name}` : "Новая полка склада",
+    `
+      <label><span>Название полки</span><input id="m-sh-name" type="text" value="${escapeHtml(s.name)}" placeholder="Напр. Steam Ключи" /></label>
+      <div class="grid-2">
+        <label><span>Авто-тип приёмки</span>
+          <select id="m-sh-kind" class="select-inp">
+            <option value="keys" ${s.kind === "keys" ? "selected" : ""}>Ключи (XXXX-XXXX-XXXX)</option>
+            <option value="accounts" ${s.kind === "accounts" ? "selected" : ""}>Аккаунты (login:pass)</option>
+            <option value="links" ${s.kind === "links" ? "selected" : ""}>Ссылки / Гифты</option>
+            <option value="codes" ${s.kind === "codes" ? "selected" : ""}>Коды / Промо</option>
+          </select>
+        </label>
+        <label><span>Выдавать за 1 заказ (шт.)</span><input id="m-sh-qty" type="text" value="${s.default_qty}" /></label>
+      </div>
+      <div class="grid-2">
+        <label><span>Ключевые фразы лотов (через запятую)</span><input id="m-sh-phrases" type="text" value="${escapeHtml((s.match_phrases || []).join(", "))}" placeholder="steam random, ключ, brawl" /></label>
+        <label><span>Себестоимость 1 шт. (₽)</span><input id="m-sh-cost" type="text" value="${s.unit_cost || 0}" placeholder="0" /></label>
+      </div>
+      <label><span>Шаблон выдачи (необязательно; переменные: {payload}, {buyer}, {deal_id}, {item})</span><textarea id="m-sh-tpl" rows="2" placeholder="Спасибо, {buyer}!\n{payload}">${escapeHtml(s.delivery_template || "")}</textarea></label>
+      <label><span>Предупреждать при остатке ≤</span><input id="m-sh-thr" type="text" value="${s.low_stock_threshold}" /></label>
+      <label class="toggle-row"><span>Не восстанавливать лот после продажи, если полка пуста (0 шт.)</span><input type="checkbox" id="m-sh-stop" ${s.stop_restore_on_empty ? "checked" : ""} /></label>
+      <label><span>Сообщение покупателю, если товар на полке закончился (опционально)</span><input id="m-sh-empty-msg" type="text" value="${escapeHtml(s.out_of_stock_message || "")}" placeholder="Товар закончился, продавец скоро пополнит" /></label>
+      <button id="m-sh-save" class="btn btn-primary">Сохранить полку</button>
+    `,
+    () => {
+      emitQuestEvent("wh:shelf_open");
+      const checkCostTpl = () => {
+        const c = Number(document.getElementById("m-sh-cost")?.value || 0);
+        const t = (document.getElementById("m-sh-tpl")?.value || "").trim();
+        if (c > 0 || t.length > 0) emitQuestEvent("wh:shelf_cost_filled");
+      };
+      document.getElementById("m-sh-cost").addEventListener("input", checkCostTpl);
+      document.getElementById("m-sh-tpl").addEventListener("input", checkCostTpl);
+      checkCostTpl();
+      document.getElementById("m-sh-save").onclick = async () => {
+        try {
+          const savedCost = Number(document.getElementById("m-sh-cost").value || 0);
+          const savedTpl = document.getElementById("m-sh-tpl").value || "";
+          await api("/api/warehouse/shelf/save", {
+            method: "POST",
+            body: JSON.stringify({
+              id: s.id || null,
+              name: document.getElementById("m-sh-name").value,
+              kind: document.getElementById("m-sh-kind").value,
+              default_qty: Number(document.getElementById("m-sh-qty").value || 1),
+              unit_cost: savedCost,
+              delivery_template: savedTpl,
+              match_phrases: document.getElementById("m-sh-phrases").value,
+              low_stock_threshold: Number(document.getElementById("m-sh-thr").value || 3),
+              stop_restore_on_empty: document.getElementById("m-sh-stop").checked,
+              out_of_stock_message: document.getElementById("m-sh-empty-msg").value,
+            }),
+          });
+          closeModal();
+          toast("Полка сохранена");
+          if (savedCost > 0 || savedTpl.trim().length > 0) {
+            emitQuestEvent("wh:shelf_saved");
+          }
+          loadWarehouse();
+        } catch (e) {
+          toast(e.message, true);
+        }
+      };
+    }
+  );
+};
+
+window.delWhItem = async (shelfId, index) => {
+  await api("/api/warehouse/item/delete", { method: "POST", body: JSON.stringify({ shelf_id: shelfId, index }) });
+  loadWarehouse();
+};
+window.clearShelf = async (shelfId) => {
+  await api("/api/warehouse/shelf/clear", { method: "POST", body: JSON.stringify({ shelf_id: shelfId }) });
+  toast("Полка очищена");
+  loadWarehouse();
+};
+window.delShelf = async (shelfId) => {
+  await api("/api/warehouse/shelf/delete", { method: "POST", body: JSON.stringify({ shelf_id: shelfId }) });
+  toast("Полка удалена");
+  loadWarehouse();
+};
+
+// --- CHATS ---
+async function loadChats() {
+  try {
+    const d = await api("/api/chats");
+    const list = document.getElementById("chat-list");
+    list.innerHTML = "";
+    d.chats.forEach((c) => {
+      const el = document.createElement("button");
+      el.className = `chat-item ${state.activeChatId === c.id ? "active" : ""}`;
+      el.innerHTML = `<div class="row-between"><strong>${escapeHtml(c.peer)}</strong>${c.unread ? `<span class="badge badge-warn">${c.unread}</span>` : ""}</div><div class="muted-sm">${escapeHtml(c.last_text || "Без текста")}</div>`;
+      el.onclick = () => openChat(c.id);
+      list.appendChild(el);
+    });
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+async function openChat(chatId) {
+  state.activeChatId = chatId;
+  try {
+    const d = await api(`/api/chats/messages?chat_id=${encodeURIComponent(chatId)}`);
+    document.getElementById("chat-thread-title").textContent = `Чат с ${d.peer}`;
+    document.getElementById("btn-mark-read").classList.remove("hidden");
+    const box = document.getElementById("chat-messages");
+    box.innerHTML = d.messages
+      .map((m) => {
+        const imgs = (m.images || []).length
+          ? `<div class="muted-sm" style="display:inline-flex;align-items:center;gap:5px">${icon("image")}Изображений: ${m.images.length}</div>`
+          : "";
+        return `<div class="msg-bubble ${m.is_me ? "me" : ""}"><div class="muted-sm">${escapeHtml(m.sender)} · ${escapeHtml(m.time)}</div>${imgs}<div>${escapeHtml(m.text)}</div></div>`;
+      })
+      .join("");
+    box.scrollTop = box.scrollHeight;
+
+    const chips = document.getElementById("fast-reply-chips");
+    chips.innerHTML = "";
+    (d.fast_replies || []).forEach((txt) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "btn btn-secondary btn-xs";
+      b.textContent = txt.length > 36 ? txt.slice(0, 36) + "…" : txt;
+      b.onclick = async () => {
+        await api("/api/chats/send", { method: "POST", body: JSON.stringify({ chat_id: chatId, text: txt }) });
+        openChat(chatId);
+      };
+      chips.appendChild(b);
+    });
+
+    document.getElementById("chat-input-text").disabled = false;
+    document.getElementById("chat-send-btn").disabled = false;
+    loadChats();
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+function setPendingImage(b64, name) {
+  state.pendingImageB64 = b64 || "";
+  state.pendingImageName = name || "";
+  const prev = document.getElementById("chat-img-preview");
+  if (b64) {
+    prev.classList.remove("hidden");
+    prev.innerHTML = `${icon("paperclip")}<span>Прикреплено: <strong>${escapeHtml(name)}</strong></span> <button type="button" class="btn btn-ghost btn-xs" aria-label="Убрать файл" onclick="clearPendingImage()">${icon("x")}</button>`;
+  } else {
+    prev.classList.add("hidden");
+    prev.innerHTML = "";
+  }
+}
+window.clearPendingImage = () => setPendingImage("", "");
+
+// --- DEALS ---
+async function loadDeals() {
+  try {
+    const d = await api(`/api/deals?status=${encodeURIComponent(state.dealStatus)}`);
+    document.getElementById("deals-tbody").innerHTML = d.deals
+      .map(
+        (x) => `<tr>
+          <td class="mono-sm">${escapeHtml(x.id)}</td>
+          <td>${escapeHtml(x.buyer)}</td>
+          <td>${escapeHtml(x.item_name)}</td>
+          <td>${escapeHtml(x.price)} ₽</td>
+          <td><span class="badge badge-demo">${escapeHtml(x.status)}</span></td>
+          <td class="muted-sm">${escapeHtml(x.created_at)}</td>
+          <td class="header-actions">
+            <button class="btn btn-secondary btn-xs" onclick="dealAction('${escapeHtml(x.id)}','SENT')">Подтвердить</button>
+            <button class="btn btn-danger-ghost btn-xs" onclick="dealAction('${escapeHtml(x.id)}','ROLLED_BACK')">Возврат</button>
+            <button class="btn btn-ghost btn-xs" onclick="openProblemModal('${escapeHtml(x.id)}')">${icon("flag")}Проблема</button>
+            ${x.chat_id ? `<button class="btn btn-ghost btn-xs" onclick="jumpToChat('${escapeHtml(x.chat_id)}')">Чат</button>` : ""}
+          </td>
+        </tr>`
+      )
+      .join("");
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+window.openProblemModal = async (dealId) => {
+  const tRes = await api("/api/deals/problem-templates");
+  const opts = (tRes.templates || []).map((t) => `<option value="${escapeHtml(t.id)}">${escapeHtml(t.title)}</option>`).join("");
+  openModal(
+    `Сообщить о проблеме (${dealId})`,
+    `
+      ${opts ? `<label><span>Категория</span><select id="m-pr-tpl" class="select-inp">${opts}</select></label>` : ""}
+      <label><span>Описание проблемы</span><textarea id="m-pr-desc" rows="3" placeholder="Опишите суть спора..."></textarea></label>
+      <button id="m-pr-send" class="btn btn-primary">Отправить жалобу</button>
+    `,
+    () => {
+      document.getElementById("m-pr-send").onclick = async () => {
+        try {
+          await api("/api/deals/problem", {
+            method: "POST",
+            body: JSON.stringify({
+              deal_id: dealId,
+              template_id: document.getElementById("m-pr-tpl")?.value || null,
+              description: document.getElementById("m-pr-desc").value,
+            }),
+          });
+          closeModal();
+          toast("Жалоба отправлена");
+          loadDeals();
+        } catch (e) {
+          toast(e.message, true);
+        }
+      };
+    }
+  );
+};
+
+window.jumpToChat = (chatId) => {
+  switchView("chats");
+  openChat(chatId);
+};
+
+window.dealAction = async (dealId, status) => {
+  try {
+    await api("/api/deals/update", { method: "POST", body: JSON.stringify({ deal_id: dealId, status }) });
+    toast(`Сделка ${dealId} → ${status}`);
+    loadDeals();
+  } catch (e) {
+    toast(e.message, true);
+  }
+};
+
+// --- ITEMS ---
+async function loadItems() {
+  try {
+    const d = await api(`/api/items?status=${encodeURIComponent(state.itemStatus)}`);
+    state.itemsList = d.items || [];
+    document.getElementById("items-tbody").innerHTML = d.items
+      .map(
+        (x) => `<tr>
+          <td>${escapeHtml(x.name)}</td>
+          <td>${escapeHtml(x.price)} ₽</td>
+          <td>${escapeHtml(x.priority)}</td>
+          <td>${escapeHtml(x.views)}</td>
+          <td><span class="badge badge-ok">${escapeHtml(x.status)}</span></td>
+          <td class="header-actions">
+            <button class="btn btn-accent btn-xs" onclick="openMarketCheck('${escapeHtml(x.id)}')" title="Цены конкурентов">${icon("chart")}Рынок</button>
+            <button class="btn btn-secondary btn-xs" aria-label="Поднять лот" title="Поднять" onclick="itemOp('${escapeHtml(x.id)}','bump')">${icon("arrow-up")}</button>
+            <button class="btn btn-secondary btn-xs" aria-label="Восстановить лот" title="Восстановить" onclick="itemOp('${escapeHtml(x.id)}','restore')">${icon("rotate")}</button>
+            <button class="btn btn-secondary btn-xs" aria-label="Редактировать лот" title="Редактировать" onclick="openItemModalById('${escapeHtml(x.id)}')">${icon("pencil")}</button>
+            <button class="btn btn-danger-ghost btn-xs" aria-label="Удалить лот" title="Удалить" onclick="deleteItem('${escapeHtml(x.id)}')">${icon("trash")}</button>
+          </td>
+        </tr>`
+      )
+      .join("");
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+window.openMarketCheck = async (itemId) => {
+  try {
+    const r = await api("/api/items/market-check", { method: "POST", body: JSON.stringify({ item_id: itemId }) });
+    const rows = (r.competitors || [])
+      .map((c) => `<tr><td>${escapeHtml(c.seller)}</td><td>${escapeHtml(c.name.slice(0, 32))}</td><td><strong>${c.price} ₽</strong></td><td>${escapeHtml(c.priority)}</td></tr>`)
+      .join("");
+    openModal(
+      `Анализ рынка: ${r.item.name.slice(0, 30)}`,
+      `
+        <div class="grid-2">
+          <div class="panel-inset"><div class="muted-sm">Твоя цена / Позиция</div><strong>${r.item.price} ₽ (#${r.position_estimate})</strong></div>
+          <div class="panel-inset"><div class="muted-sm">Мин. / Медиана / Средн.</div><strong>${r.min_price} / ${r.median_price} / ${r.avg_price} ₽</strong></div>
+        </div>
+        <table class="data-table"><thead><tr><th>Продавец</th><th>Лот</th><th>Цена</th><th>Приор.</th></tr></thead><tbody>${rows || "<tr><td colspan='4' class='muted-sm'>Конкурентов не найдено</td></tr>"}</tbody></table>
+        <button id="m-apply-rec" class="btn btn-primary">Применить рекомендованную цену: ${r.recommended_price} ₽</button>
+      `,
+      () => {
+        emitQuestEvent("market:open");
+        document.getElementById("m-apply-rec").onclick = async () => {
+          try {
+            await api("/api/items/update", {
+              method: "POST",
+              body: JSON.stringify({ item_id: r.item.id, name: r.item.name, price: r.recommended_price, description: "" }),
+            });
+            closeModal();
+            toast(`Цена обновлена: ${r.recommended_price} ₽`);
+            emitQuestEvent("market:apply");
+            loadItems();
+          } catch (e) {
+            toast(e.message, true);
+          }
+        };
+      }
+    );
+  } catch (e) {
+    toast(e.message, true);
+  }
+};
+
+window.openItemModalById = (itemId) => {
+  const it = (state.itemsList || []).find((x) => x.id === itemId) || null;
+  openItemModal(it);
+};
+
+window.openItemModal = (it = null) => {
+  const x = it || { id: "", name: "", price: 199, description: "" };
+  openModal(
+    x.id ? "Редактирование лота" : "Создать новый лот (Demo)",
+    `
+      <label><span>Название лота</span><input id="m-it-name" type="text" value="${escapeHtml(x.name)}" /></label>
+      <label><span>Цена (₽)</span><input id="m-it-price" type="text" value="${escapeHtml(x.price)}" /></label>
+      <label><span>Описание</span><textarea id="m-it-desc" rows="3">${escapeHtml(x.description || "")}</textarea></label>
+      <button id="m-it-save" class="btn btn-primary">${x.id ? "Сохранить изменения" : "Создать лот"}</button>
+    `,
+    () => {
+      document.getElementById("m-it-save").onclick = async () => {
+        try {
+          const ep = x.id ? "/api/items/update" : "/api/items/create";
+          await api(ep, {
+            method: "POST",
+            body: JSON.stringify({
+              item_id: x.id,
+              name: document.getElementById("m-it-name").value,
+              price: Number(document.getElementById("m-it-price").value || 0),
+              description: document.getElementById("m-it-desc").value,
+            }),
+          });
+          closeModal();
+          toast(x.id ? "Лот обновлён" : "Лот создан");
+          loadItems();
+        } catch (e) {
+          toast(e.message, true);
+        }
+      };
+    }
+  );
+};
+
+window.deleteItem = async (itemId) => {
+  try {
+    await api("/api/items/delete", { method: "POST", body: JSON.stringify({ item_id: itemId }) });
+    toast("Лот удалён");
+    loadItems();
+  } catch (e) {
+    toast(e.message, true);
+  }
+};
+
+window.itemOp = async (itemId, op) => {
+  try {
+    await api(`/api/items/${op}`, { method: "POST", body: JSON.stringify({ item_id: itemId }) });
+    toast(op === "bump" ? "Товар поднят" : "Товар восстановлен");
+    loadItems();
+  } catch (e) {
+    toast(e.message, true);
+  }
+};
+
+// --- REVIEWS & STATS ---
+async function loadReviewsAndStats() {
+  try {
+    const d = await api(`/api/reviews?rating=${state.reviewRating}`);
+    const labels = [["day", "24 часа"], ["week", "Неделя"], ["month", "Месяц"], ["all", "Всё время"]];
+    document.getElementById("stats-tbody").innerHTML = labels
+      .map(([k, title]) => {
+        const s = d.stats[k];
+        const roiTxt =
+          s.roi_pct !== null && s.roi_pct !== undefined
+            ? ` (${s.roi_pct}% ROI)`
+            : ` <span class="muted-sm">(ROI: —)</span>`;
+        return `<tr><td><strong>${title}</strong></td><td>${s.orders}</td><td>${s.completed}</td><td>${s.refunded}</td><td>${s.profit} ₽</td><td>${s.cost || 0} ₽</td><td style="color:var(--green);font-weight:700">${s.net_profit ?? s.profit} ₽${roiTxt}</td><td>${escapeHtml(s.best)}</td></tr>`;
+      })
+      .join("");
+
+    document.getElementById("reviews-tbody").innerHTML =
+      d.reviews.length === 0
+        ? `<tr><td colspan="5" class="muted-sm">Отзывов по фильтру нет</td></tr>`
+        : d.reviews
+            .map(
+              (r) =>
+                `<tr><td style="color:var(--yellow)">${"★".repeat(r.rating)}</td><td>${escapeHtml(r.author)}</td><td>${escapeHtml(r.item)}</td><td>${escapeHtml(r.text)}</td><td class="muted-sm">${escapeHtml(r.date)}</td></tr>`
+            )
+            .join("");
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+// --- AUTOMATION ---
+function renderWithdrawFields() {
+  const t = document.getElementById("wd-type").value;
+  document.getElementById("wd-sbp-fields").classList.toggle("hidden", t !== "sbp");
+  document.getElementById("wd-card-fields").classList.toggle("hidden", t !== "card");
+  document.getElementById("wd-usdt-fields").classList.toggle("hidden", t !== "usdt");
+}
+
+function renderSelectedFilterList() {
+  if (!state.automationCache) return;
+  const t = document.getElementById("fl-target").value;
+  const cfg = state.automationCache.config;
+  const fl = state.automationCache.filter_lists[t] || { included: [], excluded: [] };
+  document.getElementById("tg-fl-all").checked = Boolean(cfg[t]?.all ?? true);
+  document.getElementById("fl-included").value = (fl.included || []).map((g) => g.join(", ")).join("\n");
+  document.getElementById("fl-excluded").value = (fl.excluded || []).map((g) => g.join(", ")).join("\n");
+}
+
+async function loadAutomation() {
+  try {
+    const d = await api("/api/automation");
+    state.automationCache = d;
+    const cfg = d.config;
+    document.getElementById("tg-auto-bump").checked = cfg.auto_bump_items.enabled;
+    document.getElementById("tg-restore-sold").checked = cfg.auto_restore_items.sold;
+    document.getElementById("tg-restore-expired").checked = cfg.auto_restore_items.expired;
+    document.getElementById("tg-auto-complete").checked = cfg.auto_complete_deals.enabled;
+    document.getElementById("tg-watermark").checked = cfg.watermark.enabled;
+    document.getElementById("tg-read-chat").checked = cfg.read_chat;
+    document.getElementById("tg-sound-alerts").checked = Boolean(d.ui?.sound_alerts ?? true);
+    document.getElementById("inp-bump-interval").value = cfg.auto_bump_items.interval;
+    document.getElementById("inp-wm-text").value = cfg.watermark.value;
+
+    // Withdrawal
+    const aw = cfg.auto_withdrawal || {};
+    document.getElementById("tg-auto-withdraw").checked = Boolean(aw.enabled);
+    document.getElementById("wd-type").value = aw.credentials_type || "";
+    document.getElementById("wd-interval").value = aw.interval || 86400;
+    document.getElementById("wd-sbp-phone").value = aw.sbp_phone_number || "";
+    document.getElementById("wd-usdt-addr").value = aw.usdt_address || "";
+    document.getElementById("wd-sbp-bank").innerHTML = (d.sbp_banks || []).map((b) => `<option value="${escapeHtml(b.id)}">${escapeHtml(b.name)}</option>`).join("");
+    if (aw.sbp_bank_id) document.getElementById("wd-sbp-bank").value = aw.sbp_bank_id;
+    document.getElementById("wd-card-id").innerHTML = (d.cards || []).map((c) => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.label)}</option>`).join("");
+    if (aw.card_id) document.getElementById("wd-card-id").value = aw.card_id;
+    renderWithdrawFields();
+
+    // Extras
+    const ex = d.extras || {};
+    const ws = ex.work_schedule || {};
+    document.getElementById("tg-bl-block").checked = Boolean(ex.blacklist_block_auto ?? true);
+    document.getElementById("inp-blacklist").value = (ex.blacklist || []).join(", ");
+    document.getElementById("tg-sched-enabled").checked = Boolean(ws.enabled);
+    document.getElementById("inp-sched-start").value = ws.start_hour ?? 9;
+    document.getElementById("inp-sched-end").value = ws.end_hour ?? 23;
+    document.getElementById("inp-sched-msg").value = ws.off_hours_message || "";
+
+    renderSelectedFilterList();
+
+    const adList = document.getElementById("ad-list");
+    adList.innerHTML = "";
+    (d.auto_deliveries || []).forEach((ad, idx) => {
+      const row = document.createElement("div");
+      row.className = "ad-rule";
+      const info = ad.piece ? `Поштучно: ${(ad.goods || []).length} шт.` : `Сообщение: ${(ad.message || []).join(" ").slice(0, 40)}`;
+      row.innerHTML = `<div><strong>${escapeHtml((ad.keyphrases || []).join(", "))}</strong><div class="muted-sm">${escapeHtml(info)}</div></div>`;
+      const del = document.createElement("button");
+      del.className = "btn btn-danger-ghost btn-xs";
+      del.textContent = "Удалить";
+      del.onclick = async () => {
+        await api("/api/automation/auto-delivery/delete", { method: "POST", body: JSON.stringify({ index: idx }) });
+        loadAutomation();
+      };
+      row.appendChild(del);
+      adList.appendChild(row);
+    });
+
+    const cmdsList = document.getElementById("cmds-list");
+    cmdsList.innerHTML = "";
+    Object.entries(d.custom_commands || {}).forEach(([k, lines]) => {
+      const row = document.createElement("div");
+      row.className = "ad-rule";
+      row.innerHTML = `<div><strong>${escapeHtml(k)}</strong><div class="muted-sm">${escapeHtml((lines || []).join(" ").slice(0, 50))}</div></div>`;
+      const del = document.createElement("button");
+      del.className = "btn btn-danger-ghost btn-xs";
+      del.textContent = "Удалить";
+      del.onclick = async () => {
+        await api("/api/automation/commands/delete", { method: "POST", body: JSON.stringify({ name: k }) });
+        loadAutomation();
+      };
+      row.appendChild(del);
+      cmdsList.appendChild(row);
+    });
+
+    const fastList = document.getElementById("fast-list");
+    fastList.innerHTML = "";
+    (d.fast_replies || []).forEach((txt, idx) => {
+      const row = document.createElement("div");
+      row.className = "ad-rule";
+      row.innerHTML = `<div class="muted-sm" style="color:var(--text)">${escapeHtml(txt)}</div>`;
+      const del = document.createElement("button");
+      del.className = "btn btn-danger-ghost btn-xs";
+      del.textContent = "Удалить";
+      del.onclick = async () => {
+        await api("/api/automation/fast-replies/delete", { method: "POST", body: JSON.stringify({ index: idx }) });
+        loadAutomation();
+      };
+      row.appendChild(del);
+      fastList.appendChild(row);
+    });
+
+    const evBox = document.getElementById("event-msgs-list");
+    evBox.innerHTML = "";
+    Object.entries(d.messages || {}).forEach(([k, val]) => {
+      const card = document.createElement("div");
+      card.className = "panel-inset form-stack";
+      card.innerHTML = `
+        <label class="row-between"><strong>${escapeHtml(k)}</strong><input type="checkbox" id="ev-chk-${escapeHtml(k)}" ${val.enabled ? "checked" : ""} /></label>
+        <textarea id="ev-txt-${escapeHtml(k)}" rows="2">${escapeHtml((val.text || []).join("\n"))}</textarea>
+        <button class="btn btn-secondary btn-xs" onclick="saveEvMsg('${escapeHtml(k)}')">Сохранить шаблон</button>
+      `;
+      evBox.appendChild(card);
+    });
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+window.saveEvMsg = async (key) => {
+  try {
+    await api("/api/automation/messages/update", {
+      method: "POST",
+      body: JSON.stringify({
+        key,
+        enabled: document.getElementById(`ev-chk-${key}`).checked,
+        text: document.getElementById(`ev-txt-${key}`).value,
+      }),
+    });
+    toast(`Шаблон ${key} сохранён`);
+  } catch (e) {
+    toast(e.message, true);
+  }
+};
+
+async function loadProfileAndModules() {
+  try {
+    const [p, m] = await Promise.all([api("/api/profile"), api("/api/modules")]);
+    const acc = p.account;
+    document.getElementById("profile-details").innerHTML = `
+      <div class="ad-rule"><span>Аккаунт</span><strong>@${escapeHtml(acc.username)} (${escapeHtml(acc.id)})</strong></div>
+      <div class="ad-rule"><span>Баланс всего / На вывод</span><strong>${acc.balance.value} ₽ / ${acc.balance.withdrawable} ₽</strong></div>
+      <div class="ad-rule"><span>Рейтинг</span><strong style="display:inline-flex;align-items:center;gap:5px">${icon("star")}${acc.rating} (${acc.reviews_count})</strong></div>
+      <div class="ad-rule"><span>Прокси / Cookie</span><span class="mono-sm">${escapeHtml(p.proxy_mask)} • ${escapeHtml(p.cookie_mask)}</span></div>
+    `;
+
+    document.getElementById("tx-tbody").innerHTML = p.transactions
+      .map(
+        (t) =>
+          `<tr><td class="mono-sm">${escapeHtml(t.id)}</td><td>${escapeHtml(t.operation)}</td><td>${t.value} ₽</td><td><span class="badge badge-demo">${escapeHtml(t.status)}</span></td><td class="muted-sm">${escapeHtml(t.date)}</td></tr>`
+      )
+      .join("");
+
+    const mBox = document.getElementById("modules-list");
+    mBox.innerHTML = "";
+    if (!m.modules.length) {
+      mBox.innerHTML = `<div class="muted-sm">В папке modules/ пока нет подключённых плагинов</div>`;
+    } else {
+      m.modules.forEach((mod) => {
+        const row = document.createElement("div");
+        row.className = "ad-rule";
+        row.innerHTML = `<div><strong>${escapeHtml(mod.name)} v${escapeHtml(mod.version)}</strong><div class="muted-sm">${escapeHtml(mod.description || "")}</div></div>`;
+        const b = document.createElement("button");
+        b.className = "btn btn-secondary btn-xs";
+        b.textContent = mod.enabled ? "Выключить" : "Включить";
+        b.onclick = async () => {
+          await api("/api/modules/action", { method: "POST", body: JSON.stringify({ uuid: mod.uuid, action: "toggle" }) });
+          loadProfileAndModules();
+        };
+        row.appendChild(b);
+        mBox.appendChild(row);
+      });
+    }
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  document.getElementById("modal-close").onclick = closeModal;
+  document.getElementById("modal-backdrop").onclick = (ev) => {
+    if (ev.target.id === "modal-backdrop") closeModal();
+  };
+
+  document.getElementById("btn-login-demo").onclick = async () => {
+    try {
+      const r = await api("/api/auth/login-demo", { method: "POST", body: "{}" });
+      enterShell(r.account);
+    } catch (e) {
+      toast(e.message, true);
+    }
+  };
+
+  document.getElementById("btn-login-saved").onclick = async () => {
+    try {
+      const r = await api("/api/auth/login-saved", { method: "POST", body: "{}" });
+      enterShell(r.account);
+    } catch (e) {
+      toast(e.message, true);
+    }
+  };
+
+  document.getElementById("btn-import-console").onclick = async () => {
+    try {
+      const r = await api("/api/auth/import-console", { method: "POST", body: "{}" });
+      toast(`Импортировано файлов настроек: ${r.imported_files}`);
+      initAuthScreen();
+    } catch (e) {
+      toast(e.message, true);
+    }
+  };
+
+  document.getElementById("cookie-login-form").onsubmit = async (ev) => {
+    ev.preventDefault();
+    try {
+      const r = await api("/api/auth/login-cookie", {
+        method: "POST",
+        body: JSON.stringify({
+          cookies: document.getElementById("input-cookie").value,
+          proxy: document.getElementById("input-proxy").value,
+          user_agent: document.getElementById("input-ua").value,
+        }),
+      });
+      enterShell(r.account);
+    } catch (e) {
+      toast(e.message, true);
+    }
+  };
+
+  document.querySelectorAll(".nav-item").forEach((b) => {
+    b.onclick = () => switchView(b.dataset.view);
+  });
+
+  document.getElementById("btn-toggle-pause").onclick = async () => {
+    const r = await api("/api/engine/toggle-pause", { method: "POST", body: "{}" });
+    toast(r.paused ? "Автоматизация на паузе" : "Автоматизация активна");
+    loadDashboard(true);
+  };
+
+  document.getElementById("btn-bump-now").onclick = async () => {
+    try {
+      const r = await api("/api/items/bump-all", { method: "POST", body: "{}" });
+      toast(`Поднято лотов: ${r.bumped} из ${r.total}`);
+      loadDashboard(true);
+    } catch (e) {
+      toast(e.message, true);
+    }
+  };
+
+  document.getElementById("btn-restore-now").onclick = async () => {
+    try {
+      const r = await api("/api/items/restore-all", { method: "POST", body: "{}" });
+      toast(`Восстановлено истёкших: ${r.restored}`);
+      loadDashboard(true);
+    } catch (e) {
+      toast(e.message, true);
+    }
+  };
+
+  document.getElementById("chk-auto-sim").onchange = (ev) => {
+    if (state.autoSimTimer) {
+      clearInterval(state.autoSimTimer);
+      state.autoSimTimer = null;
+    }
+    if (ev.target.checked) {
+      simEvent("random");
+      state.autoSimTimer = setInterval(() => simEvent("random"), 6000);
+    }
+  };
+
+  // Warehouse bindings
+  document.getElementById("btn-new-shelf").onclick = () => openShelfModal(null);
+  document.getElementById("wh-search").oninput = () => {
+    clearTimeout(state.whSearchTimer);
+    state.whSearchTimer = setTimeout(() => loadWarehouse(), 150);
+  };
+  document.getElementById("btn-wh-demo-fill").onclick = () => {
+    document.getElementById("wh-bulk-text").value = [
+      "STEAM-9K2L-8812-PW01",
+      "STEAM-7M4Q-3329-PW02",
+      "brawl_pro1@mail.ru:Pass12345!",
+      "brawl_pro2@mail.ru:Secret9988!",
+      "https://discord.gift/demoWaveGift77",
+      "ROBUX-800-DEMO-CODE-91",
+    ].join("\n");
+    emitQuestEvent("wh:fill");
+  };
+  document.getElementById("wh-bulk-text").addEventListener("input", (ev) => {
+    if ((ev.target.value || "").trim().length >= 4) emitQuestEvent("wh:fill");
+  });
+  document.getElementById("wh-file-input").onchange = async (ev) => {
+    const file = ev.target.files?.[0];
+    if (!file) return;
+    document.getElementById("wh-bulk-text").value = await file.text();
+    emitQuestEvent("wh:fill");
+    ev.target.value = "";
+  };
+  document.getElementById("wh-ingest-form").onsubmit = async (ev) => {
+    ev.preventDefault();
+    const raw = document.getElementById("wh-bulk-text").value;
+    if (!raw.trim()) return;
+    try {
+      const r = await api("/api/warehouse/ingest", {
+        method: "POST",
+        body: JSON.stringify({
+          raw_text: raw,
+          target_shelf_id: document.getElementById("wh-target-shelf").value,
+        }),
+      });
+      document.getElementById("wh-bulk-text").value = "";
+      const parts = Object.entries(r.by_shelf || {}).map(([k, v]) => `${k}: +${v}`).join(", ");
+      const summary = `Добавлено: ${r.added}, пропущено дублей: ${r.duplicates_skipped}${parts ? ` (${parts})` : ""}`;
+      document.getElementById("wh-ingest-result").textContent = summary;
+      toast(summary);
+      if ((r.added || 0) > 0) emitQuestEvent("wh:ingest_added");
+      if ((r.duplicates_skipped || 0) > 0) emitQuestEvent("wh:ingest_dupes");
+      loadWarehouse();
+    } catch (e) {
+      toast(e.message, true);
+    }
+  };
+
+  // Chats bindings + image paste/upload
+  document.getElementById("btn-refresh-chats").onclick = loadChats;
+  document.getElementById("btn-mark-read").onclick = async () => {
+    if (!state.activeChatId) return;
+    await api("/api/chats/read", { method: "POST", body: JSON.stringify({ chat_id: state.activeChatId }) });
+    toast("Чат отмечен прочитанным");
+    loadChats();
+  };
+  document.getElementById("chat-file-input").onchange = (ev) => {
+    const file = ev.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => setPendingImage(reader.result, file.name);
+    reader.readAsDataURL(file);
+    ev.target.value = "";
+  };
+  document.getElementById("chat-input-text").addEventListener("paste", (ev) => {
+    const items = ev.clipboardData?.items || [];
+    for (const it of items) {
+      if (it.type.startsWith("image/")) {
+        const blob = it.getAsFile();
+        if (blob) {
+          const reader = new FileReader();
+          reader.onload = () => setPendingImage(reader.result, "clipboard.png");
+          reader.readAsDataURL(blob);
+          ev.preventDefault();
+        }
+        break;
+      }
+    }
+  });
+  document.getElementById("chat-send-form").onsubmit = async (ev) => {
+    ev.preventDefault();
+    const inp = document.getElementById("chat-input-text");
+    if (!state.activeChatId || (!inp.value.trim() && !state.pendingImageB64)) return;
+    try {
+      await api("/api/chats/send", {
+        method: "POST",
+        body: JSON.stringify({
+          chat_id: state.activeChatId,
+          text: inp.value,
+          image_base64: state.pendingImageB64,
+          filename: state.pendingImageName || "image.png",
+        }),
+      });
+      inp.value = "";
+      clearPendingImage();
+      openChat(state.activeChatId);
+    } catch (e) {
+      toast(e.message, true);
+    }
+  };
+
+  // Deals, Items, Reviews filters
+  document.querySelectorAll("#deal-filters .pill").forEach((p) => {
+    p.onclick = () => {
+      document.querySelectorAll("#deal-filters .pill").forEach((x) => x.classList.remove("active"));
+      p.classList.add("active");
+      state.dealStatus = p.dataset.status;
+      loadDeals();
+    };
+  });
+  document.querySelectorAll("#item-filters .pill").forEach((p) => {
+    p.onclick = () => {
+      document.querySelectorAll("#item-filters .pill").forEach((x) => x.classList.remove("active"));
+      p.classList.add("active");
+      state.itemStatus = p.dataset.status;
+      loadItems();
+    };
+  });
+  document.getElementById("btn-create-item").onclick = () => openItemModal(null);
+  document.querySelectorAll("#review-filters .pill").forEach((p) => {
+    p.onclick = () => {
+      document.querySelectorAll("#review-filters .pill").forEach((x) => x.classList.remove("active"));
+      p.classList.add("active");
+      state.reviewRating = Number(p.dataset.rating || 0);
+      loadReviewsAndStats();
+    };
+  });
+
+  // Automation bindings
+  document.getElementById("wd-type").onchange = renderWithdrawFields;
+  document.getElementById("fl-target").onchange = renderSelectedFilterList;
+
+  document.getElementById("btn-save-toggles").onclick = async () => {
+    try {
+      await api("/api/automation/toggles", {
+        method: "POST",
+        body: JSON.stringify({
+          auto_bump: document.getElementById("tg-auto-bump").checked,
+          auto_restore_sold: document.getElementById("tg-restore-sold").checked,
+          auto_restore_expired: document.getElementById("tg-restore-expired").checked,
+          auto_complete: document.getElementById("tg-auto-complete").checked,
+          watermark_enabled: document.getElementById("tg-watermark").checked,
+          read_chat: document.getElementById("tg-read-chat").checked,
+          sound_alerts: document.getElementById("tg-sound-alerts").checked,
+          bump_interval: Number(document.getElementById("inp-bump-interval").value || 3600),
+          watermark_value: document.getElementById("inp-wm-text").value,
+        }),
+      });
+      toast("Настройки сохранены");
+      emitQuestEvent("auto:save");
+    } catch (e) {
+      toast(e.message, true);
+    }
+  };
+
+  document.getElementById("btn-save-withdraw").onclick = async () => {
+    try {
+      await api("/api/automation/toggles", {
+        method: "POST",
+        body: JSON.stringify({
+          auto_withdrawal_enabled: document.getElementById("tg-auto-withdraw").checked,
+          withdrawal_type: document.getElementById("wd-type").value,
+          withdrawal_interval: Number(document.getElementById("wd-interval").value || 86400),
+          sbp_phone: document.getElementById("wd-sbp-phone").value,
+          sbp_bank_id: document.getElementById("wd-sbp-bank").value,
+          card_id: document.getElementById("wd-card-id").value,
+          usdt_address: document.getElementById("wd-usdt-addr").value,
+        }),
+      });
+      toast("Реквизиты вывода сохранены");
+    } catch (e) {
+      toast(e.message, true);
+    }
+  };
+
+  document.getElementById("btn-save-extras").onclick = async () => {
+    try {
+      await api("/api/automation/extras/save", {
+        method: "POST",
+        body: JSON.stringify({
+          blacklist: document.getElementById("inp-blacklist").value,
+          blacklist_block_auto: document.getElementById("tg-bl-block").checked,
+          work_schedule: {
+            enabled: document.getElementById("tg-sched-enabled").checked,
+            start_hour: Number(document.getElementById("inp-sched-start").value || 9),
+            end_hour: Number(document.getElementById("inp-sched-end").value || 23),
+            off_hours_message: document.getElementById("inp-sched-msg").value,
+          },
+        }),
+      });
+      toast("ЧС и график работы сохранены");
+    } catch (e) {
+      toast(e.message, true);
+    }
+  };
+
+  document.getElementById("btn-save-filters").onclick = async () => {
+    const target = document.getElementById("fl-target").value;
+    const allFlag = document.getElementById("tg-fl-all").checked;
+    const toggleKey = target === "auto_bump_items" ? "auto_bump_all" : target === "auto_restore_items" ? "auto_restore_all" : "auto_complete_all";
+    try {
+      await api("/api/automation/toggles", { method: "POST", body: JSON.stringify({ [toggleKey]: allFlag }) });
+      await api("/api/automation/lists/save", {
+        method: "POST",
+        body: JSON.stringify({
+          target,
+          included: document.getElementById("fl-included").value,
+          excluded: document.getElementById("fl-excluded").value,
+        }),
+      });
+      toast("Фильтры сохранены");
+      loadAutomation();
+    } catch (e) {
+      toast(e.message, true);
+    }
+  };
+
+  document.getElementById("ad-add-form").onsubmit = async (ev) => {
+    ev.preventDefault();
+    const kws = document.getElementById("ad-keywords").value.split(",").map((s) => s.trim()).filter(Boolean);
+    const mode = document.getElementById("ad-mode").value;
+    const rawVal = document.getElementById("ad-goods").value;
+    const goods = mode === "piece" ? rawVal.split(";").map((s) => s.trim()).filter(Boolean) : [];
+    const message = mode === "message" ? [rawVal] : [];
+    try {
+      await api("/api/automation/auto-delivery/add", {
+        method: "POST",
+        body: JSON.stringify({ keyphrases: kws, piece: mode === "piece", goods, message }),
+      });
+      document.getElementById("ad-keywords").value = "";
+      document.getElementById("ad-goods").value = "";
+      toast("Правило автовыдачи добавлено");
+      loadAutomation();
+    } catch (e) {
+      toast(e.message, true);
+    }
+  };
+
+  document.getElementById("cmd-add-form").onsubmit = async (ev) => {
+    ev.preventDefault();
+    try {
+      await api("/api/automation/commands/save", {
+        method: "POST",
+        body: JSON.stringify({
+          name: document.getElementById("cmd-name").value,
+          text: document.getElementById("cmd-text").value,
+        }),
+      });
+      document.getElementById("cmd-name").value = "";
+      document.getElementById("cmd-text").value = "";
+      toast("Команда сохранена");
+      loadAutomation();
+    } catch (e) {
+      toast(e.message, true);
+    }
+  };
+
+  document.getElementById("fast-add-form").onsubmit = async (ev) => {
+    ev.preventDefault();
+    try {
+      await api("/api/automation/fast-replies/add", {
+        method: "POST",
+        body: JSON.stringify({ text: document.getElementById("fast-text").value }),
+      });
+      document.getElementById("fast-text").value = "";
+      toast("Быстрый ответ добавлен");
+      loadAutomation();
+    } catch (e) {
+      toast(e.message, true);
+    }
+  };
+
+  document.getElementById("btn-scan-modules").onclick = async () => {
+    await api("/api/modules/action", { method: "POST", body: JSON.stringify({ uuid: "00000000-0000-0000-0000-000000000000", action: "scan" }) });
+    loadProfileAndModules();
+  };
+
+  document.getElementById("btn-run-diag").onclick = async () => {
+    try {
+      const r = await api("/api/diagnostics");
+      const box = document.getElementById("diag-results");
+      box.classList.remove("hidden");
+      box.innerHTML = r.checks
+        .map(
+          (c) =>
+            `<div class="ad-rule"><span style="display:inline-flex;align-items:center;gap:8px"><span style="color:${c.ok ? "var(--green)" : "var(--red)"};display:inline-flex">${icon(c.ok ? "check" : "x")}</span><strong>${escapeHtml(c.name)}</strong></span><span class="muted-sm">${escapeHtml(c.detail)}</span></div>`
+        )
+        .join("");
+      toast(r.ok ? "Диагностика: всё работает отлично" : "Обнаружены проблемы — см. детали", !r.ok);
+      emitQuestEvent("sys:diag");
+    } catch (e) {
+      toast(e.message, true);
+    }
+  };
+
+  document.getElementById("btn-export-backup").onclick = async () => {
+    try {
+      const data = await api("/api/backup/export");
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "wavedesk_backup.json";
+      a.click();
+      URL.revokeObjectURL(url);
+      toast("Резервная копия скачана (без секретных токенов)");
+      emitQuestEvent("sys:backup");
+    } catch (e) {
+      toast(e.message, true);
+    }
+  };
+
+  document.getElementById("inp-import-backup").onchange = async (ev) => {
+    const f = ev.target.files?.[0];
+    if (!f) return;
+    try {
+      const parsed = JSON.parse(await f.text());
+      await api("/api/backup/import", { method: "POST", body: JSON.stringify(parsed) });
+      toast("Настройки и склад восстановлены из бэкапа!");
+      loadDashboard(true);
+    } catch (e) {
+      toast(e.message, true);
+    } finally {
+      ev.target.value = "";
+    }
+  };
+
+  document.getElementById("btn-withdraw-now").onclick = async () => {
+    try {
+      const r = await api("/api/profile/withdraw", { method: "POST", body: "{}" });
+      toast(`Создана заявка на вывод ${r.amount} ₽`);
+      loadProfileAndModules();
+    } catch (e) {
+      toast(e.message, true);
+    }
+  };
+
+  document.getElementById("dash-go-market").onclick = async () => {
+    switchView("items");
+    await loadItems();
+    if (state.itemsList.length > 0) {
+      openMarketCheck(state.itemsList[0].id);
+    }
+  };
+  document.getElementById("dash-go-roi").onclick = () => switchView("reviews");
+  document.getElementById("dash-go-diag").onclick = () => {
+    switchView("profile");
+    document.getElementById("btn-run-diag").click();
+  };
+  document.getElementById("dash-go-backup").onclick = () => document.getElementById("btn-export-backup").click();
+
+  document.getElementById("btn-logout").onclick = async () => {
+    endTour(false);
+    closeQuestsModal();
+    dismissActiveQuest();
+    if (state.pollTimer) clearInterval(state.pollTimer);
+    if (state.autoSimTimer) clearInterval(state.autoSimTimer);
+    document.getElementById("chk-auto-sim").checked = false;
+    await api("/api/auth/logout", { method: "POST", body: "{}" });
+    initAuthScreen();
+  };
+
+  document.getElementById("btn-quit").onclick = async () => {
+    try {
+      await api("/api/shutdown", { method: "POST", body: "{}" });
+    } catch (e) {}
+    window.close();
+  };
+
+  // Restore cached theme immediately and bind all theme switchers
+  try {
+    const cachedTheme = localStorage.getItem("pw_theme");
+    if (cachedTheme) applyTheme(cachedTheme, false);
+  } catch (e) {}
+  document.querySelectorAll("[data-set-theme]").forEach((btn) => {
+    btn.onclick = () => {
+      const next = btn.dataset.setTheme;
+      applyTheme(next, true);
+    };
+  });
+
+  // First-run welcome modal bindings
+  document.getElementById("btn-open-welcome").onclick = () => openWelcome(0);
+  document.getElementById("welcome-skip").onclick = () => closeWelcome(true);
+  document.getElementById("welcome-back").onclick = () => renderWelcomeSlide(state.welcomeSlide - 1);
+  document.getElementById("welcome-real").onclick = () => {
+    closeWelcome(true);
+    const inp = document.getElementById("input-cookie");
+    if (inp) inp.focus();
+  };
+  document.getElementById("welcome-next").onclick = () => {
+    const totalSlides = document.querySelectorAll("#welcome-backdrop .welcome-slide").length;
+    if (state.welcomeSlide < totalSlides - 1) {
+      renderWelcomeSlide(state.welcomeSlide + 1);
+    } else {
+      closeWelcome(true);
+      document.getElementById("btn-login-demo").click();
+    }
+  };
+  document.getElementById("welcome-backdrop").onclick = (ev) => {
+    if (ev.target.id === "welcome-backdrop") closeWelcome(true);
+  };
+
+  // Optional practice quests bindings
+  document.getElementById("btn-open-quests").onclick = () => openQuestsModal();
+  document.getElementById("btn-profile-quests").onclick = () => {
+    if (state.onboarding.quests_hidden) {
+      state.onboarding.quests_hidden = false;
+      persistOnboarding({ quests_hidden: false });
+      renderQuestsPill();
+    }
+    openQuestsModal();
+  };
+  document.getElementById("quests-close").onclick = () => closeQuestsModal();
+  document.getElementById("quests-backdrop").onclick = (ev) => {
+    if (ev.target.id === "quests-backdrop") closeQuestsModal();
+  };
+  document.getElementById("btn-quests-reset").onclick = () => {
+    state.onboarding.completed_quests = [];
+    state.onboarding.quests_hidden = false;
+    persistOnboarding({ reset_quests: true });
+    renderQuestsPill();
+    renderQuestsList();
+    toast("Прогресс задачек сброшен");
+  };
+  document.getElementById("btn-quests-hide").onclick = () => {
+    const nextHidden = !state.onboarding.quests_hidden;
+    state.onboarding.quests_hidden = nextHidden;
+    persistOnboarding({ quests_hidden: nextHidden });
+    renderQuestsPill();
+    closeQuestsModal();
+    toast(nextHidden ? "Кнопка скрыта — вернуть можно в «Профиль и система → Задачки»" : "Кнопка задачек возвращена в шапку");
+  };
+  document.getElementById("qc-all").onclick = () => openQuestsModal();
+  document.getElementById("qc-close").onclick = () => dismissActiveQuest();
+  document.getElementById("qc-focus").onclick = () => focusCurrentQuestTarget();
+  document.getElementById("qc-skip-step").onclick = () => {
+    if (state.activeQuestFinished) {
+      dismissActiveQuest();
+      openQuestsModal();
+      return;
+    }
+    advanceQuestStep();
+  };
+
+  // Interactive guided tour bindings
+  document.getElementById("btn-start-tour").onclick = () => startTour(0);
+  document.getElementById("tour-skip").onclick = () => endTour(true);
+  document.getElementById("tour-prev").onclick = () => showTourStep(state.tourIndex - 1);
+  document.getElementById("tour-next").onclick = () => {
+    if (state.tourIndex < getTourSteps().length - 1) {
+      showTourStep(state.tourIndex + 1);
+    } else {
+      endTour(true);
+      switchView("dashboard");
+      toast("Обучение завершено — его можно открыть снова кнопкой «Обучение»");
+    }
+  };
+
+  window.addEventListener("resize", () => {
+    if (state.tourIndex >= 0) positionTour();
+  });
+
+  document.addEventListener("keydown", (ev) => {
+    const tag = (document.activeElement?.tagName || "").toLowerCase();
+    const inField = tag === "input" || tag === "textarea" || tag === "select";
+
+    if (ev.key === "Escape") {
+      if (!document.getElementById("modal-backdrop").classList.contains("hidden")) {
+        closeModal();
+        return;
+      }
+      if (!document.getElementById("quests-backdrop").classList.contains("hidden")) {
+        closeQuestsModal();
+        return;
+      }
+      if (!document.getElementById("welcome-backdrop").classList.contains("hidden")) {
+        closeWelcome(true);
+        return;
+      }
+      if (state.tourIndex >= 0) {
+        endTour(true);
+        return;
+      }
+    }
+
+    if (!inField && state.tourIndex >= 0) {
+      if (ev.key === "ArrowRight") {
+        ev.preventDefault();
+        document.getElementById("tour-next").click();
+      } else if (ev.key === "ArrowLeft" && state.tourIndex > 0) {
+        ev.preventDefault();
+        document.getElementById("tour-prev").click();
+      }
+    }
+  });
+
+  initAuthScreen();
+});
+
+// --- SPARKLINE & FIRST-RUN WELCOME / GUIDED TOUR ---
+function renderSparkline(points) {
+  const line = document.getElementById("spark-line");
+  const area = document.getElementById("spark-area");
+  if (!line || !area || !points.length) return;
+  const w = 220;
+  const h = 52;
+  const maxVal = Math.max(4, ...points);
+  const stepX = points.length > 1 ? w / (points.length - 1) : w;
+  const coords = points.map((v, i) => {
+    const x = Math.round(i * stepX * 10) / 10;
+    const y = Math.round((h - 8 - (v / maxVal) * (h - 16)) * 10) / 10;
+    return [x, y];
+  });
+  const d = coords.map(([x, y], i) => `${i === 0 ? "M" : "L"}${x} ${y}`).join(" ");
+  line.setAttribute("d", d);
+  area.setAttribute("d", `${d} L${w} ${h} L0 ${h} Z`);
+}
+
+function persistOnboarding(patch) {
+  state.onboarding = { ...state.onboarding, ...patch };
+  api("/api/ui/onboarding", { method: "POST", body: JSON.stringify(patch) }).catch(() => {});
+}
+
+// --- OPTIONAL PRACTICE QUESTS ("Задачки по выбору") ---
+function isQuestDone(qid) {
+  return (state.onboarding.completed_quests || []).includes(qid);
+}
+
+function renderQuestsPill() {
+  const btn = document.getElementById("btn-open-quests");
+  const cnt = document.getElementById("quests-pill-count");
+  if (!btn || !cnt) return;
+  const total = PRACTICE_QUESTS.length;
+  const done = PRACTICE_QUESTS.filter((q) => isQuestDone(q.id)).length;
+  btn.classList.toggle("hidden", Boolean(state.onboarding.quests_hidden));
+  btn.classList.toggle("all-done", done >= total);
+  cnt.textContent = done >= total ? "Готово" : `${done}/${total}`;
+}
+
+function openQuestsModal() {
+  renderQuestsList();
+  document.getElementById("quests-backdrop").classList.remove("hidden");
+}
+
+function closeQuestsModal() {
+  document.getElementById("quests-backdrop").classList.add("hidden");
+}
+
+function renderQuestsList() {
+  const list = document.getElementById("quests-list");
+  const bar = document.getElementById("quests-progress-bar");
+  const txt = document.getElementById("quests-progress-text");
+  const hideBtn = document.getElementById("btn-quests-hide");
+  if (!list) return;
+
+  const total = PRACTICE_QUESTS.length;
+  const doneCount = PRACTICE_QUESTS.filter((q) => isQuestDone(q.id)).length;
+  const pct = Math.round((doneCount / total) * 100);
+  if (bar) bar.style.width = `${pct}%`;
+  if (txt) {
+    txt.textContent =
+      doneCount >= total
+        ? `Все ${total} задач пройдены — вы ориентируетесь в приложении как рыба в воде!`
+        : `Пройдено ${doneCount} из ${total} · выберите любую задачу — тренер проведёт по шагам`;
+  }
+  if (hideBtn) {
+    hideBtn.textContent = state.onboarding.quests_hidden ? "Показать кнопку в шапке" : "Скрыть кнопку в шапке";
+  }
+
+  list.innerHTML = PRACTICE_QUESTS.map((q) => {
+    const done = isQuestDone(q.id);
+    const isRunning = state.activeQuestId === q.id && !state.activeQuestFinished;
+    return `
+      <div class="quest-item ${done ? "done" : ""}">
+        <button type="button" class="quest-check" aria-label="${done ? "Снять отметку" : "Отметить выполненной"}" onclick="toggleQuest('${q.id}')">${icon("check")}</button>
+        <div class="quest-info">
+          <div class="quest-title-row">
+            <span class="quest-title">${escapeHtml(q.title)}</span>
+            <span class="quest-tag">${escapeHtml(q.tag)}</span>
+          </div>
+          <span class="quest-why-preview"><strong>Зачем:</strong> ${escapeHtml(q.whySummary)}</span>
+        </div>
+        <button type="button" class="btn ${done ? "btn-ghost" : isRunning ? "btn-accent" : "btn-primary"} btn-xs" onclick="launchQuest('${q.id}')">${done ? "Повторить" : isRunning ? "Идёт…" : "Начать"}</button>
+      </div>
+    `;
+  }).join("");
+}
+
+window.toggleQuest = (qid) => {
+  const cur = state.onboarding.completed_quests || [];
+  if (cur.includes(qid)) {
+    state.onboarding.completed_quests = cur.filter((x) => x !== qid);
+    persistOnboarding({ uncomplete_quest: qid });
+  } else {
+    state.onboarding.completed_quests = [...cur, qid];
+    persistOnboarding({ complete_quest: qid });
+    if (state.activeQuestId === qid) dismissActiveQuest();
+  }
+  renderQuestsPill();
+  renderQuestsList();
+};
+
+window.launchQuest = (qid) => {
+  const q = PRACTICE_QUESTS.find((x) => x.id === qid);
+  if (!q) return;
+  closeQuestsModal();
+  state.activeQuestId = q.id;
+  state.activeQuestFinished = false;
+  state.activeQuestStep = 0;
+
+  // If Step 1 is purely "go to view X" and we are already on view X, jump straight to Step 2
+  const firstStep = q.steps[0];
+  if (firstStep && firstStep.trigger === `view:${state.view}` && q.steps.length > 1) {
+    state.activeQuestStep = 1;
+  } else if (firstStep && firstStep.view && state.view !== firstStep.view && !firstStep.trigger.startsWith("view:")) {
+    switchView(firstStep.view);
+  }
+
+  renderQuestCoach();
+  focusCurrentQuestTarget();
+};
+
+function renderQuestCoach() {
+  const coach = document.getElementById("quest-coach");
+  if (!coach) return;
+  const q = PRACTICE_QUESTS.find((x) => x.id === state.activeQuestId);
+  if (!q) {
+    coach.classList.add("hidden");
+    return;
+  }
+
+  coach.classList.remove("hidden");
+  coach.classList.toggle("qc-done", Boolean(state.activeQuestFinished));
+  document.getElementById("qc-task-title").textContent = q.title;
+
+  const dots = document.getElementById("qc-steps-dots");
+  dots.innerHTML = q.steps
+    .map((_, i) => {
+      const cls = state.activeQuestFinished || i < state.activeQuestStep ? "done" : i === state.activeQuestStep ? "active" : "";
+      return `<i class="${cls}"></i>`;
+    })
+    .join("");
+
+  const badge = document.getElementById("qc-step-badge");
+  const focusBtn = document.getElementById("qc-focus");
+  const skipBtn = document.getElementById("qc-skip-step");
+
+  const doLabel = document.getElementById("qc-do-label");
+  if (state.activeQuestFinished) {
+    badge.textContent = "Задача выполнена";
+    badge.className = "badge badge-ok";
+    if (doLabel) doLabel.textContent = "Итог";
+    document.getElementById("qc-do-text").textContent = q.doneSummary;
+    document.getElementById("qc-why-text").textContent = `Вы освоили навык: ${q.whySummary}`;
+    focusBtn.classList.add("hidden");
+    skipBtn.textContent = "Выбрать следующую";
+    return;
+  }
+
+  const step = q.steps[state.activeQuestStep];
+  badge.textContent = `Шаг ${state.activeQuestStep + 1} из ${q.steps.length}`;
+  badge.className = "badge badge-demo";
+  if (doLabel) doLabel.textContent = "Что сделать";
+  document.getElementById("qc-do-text").textContent = step.doText;
+  document.getElementById("qc-why-text").textContent = step.whyText;
+  focusBtn.classList.remove("hidden");
+  skipBtn.textContent = state.activeQuestStep === q.steps.length - 1 ? "Завершить" : "Дальше";
+}
+
+function focusCurrentQuestTarget() {
+  if (!state.activeQuestId || state.activeQuestFinished) return;
+  const q = PRACTICE_QUESTS.find((x) => x.id === state.activeQuestId);
+  const step = q?.steps?.[state.activeQuestStep];
+  if (!step) return;
+
+  if (step.view && !step.trigger.startsWith("view:") && state.view !== step.view) {
+    switchView(step.view);
+  }
+
+  setTimeout(() => {
+    const el = document.querySelector(step.target);
+    if (!el) return;
+    el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    el.classList.remove("quest-pulse");
+    void el.offsetWidth;
+    el.classList.add("quest-pulse");
+    setTimeout(() => el.classList.remove("quest-pulse"), 3900);
+  }, 140);
+}
+
+function advanceQuestStep() {
+  const q = PRACTICE_QUESTS.find((x) => x.id === state.activeQuestId);
+  if (!q || state.activeQuestFinished) return;
+
+  if (state.activeQuestStep < q.steps.length - 1) {
+    state.activeQuestStep += 1;
+    renderQuestCoach();
+    focusCurrentQuestTarget();
+  } else {
+    state.activeQuestFinished = true;
+    completeQuest(q.id);
+    renderQuestCoach();
+  }
+}
+
+function emitQuestEvent(eventName) {
+  if (!state.activeQuestId || state.activeQuestFinished) return;
+  const q = PRACTICE_QUESTS.find((x) => x.id === state.activeQuestId);
+  const step = q?.steps?.[state.activeQuestStep];
+  if (!step || step.trigger !== eventName) return;
+  advanceQuestStep();
+}
+
+function dismissActiveQuest() {
+  state.activeQuestId = null;
+  state.activeQuestStep = 0;
+  state.activeQuestFinished = false;
+  const coach = document.getElementById("quest-coach");
+  if (coach) coach.classList.add("hidden");
+}
+
+function completeQuest(qid) {
+  const q = PRACTICE_QUESTS.find((x) => x.id === qid);
+  if (!q) return;
+  const cur = state.onboarding.completed_quests || [];
+  if (cur.includes(qid)) return;
+
+  state.onboarding.completed_quests = [...cur, qid];
+  persistOnboarding({ complete_quest: qid });
+  renderQuestsPill();
+  if (!document.getElementById("quests-backdrop").classList.contains("hidden")) {
+    renderQuestsList();
+  }
+  const doneCount = PRACTICE_QUESTS.filter((x) => isQuestDone(x.id)).length;
+  toast(`Задача выполнена: «${q.title}» (${doneCount}/${PRACTICE_QUESTS.length})`);
+}
+
+function openWelcome(slideIdx = 0) {
+  document.getElementById("welcome-backdrop").classList.remove("hidden");
+  renderWelcomeSlide(slideIdx);
+}
+
+function closeWelcome(markDone = true) {
+  const el = document.getElementById("welcome-backdrop");
+  if (el) el.classList.add("hidden");
+  if (markDone && !state.onboarding.welcome_done) {
+    persistOnboarding({ welcome_done: true });
+  }
+}
+
+function renderWelcomeSlide(idx) {
+  const slides = document.querySelectorAll("#welcome-backdrop .welcome-slide");
+  const clamped = Math.max(0, Math.min(slides.length - 1, idx));
+  state.welcomeSlide = clamped;
+
+  slides.forEach((s, i) => s.classList.toggle("hidden", i !== clamped));
+  document.querySelectorAll("#welcome-dots .dot").forEach((d, i) => {
+    d.classList.toggle("active", i === clamped);
+    d.classList.toggle("done", i < clamped);
+  });
+
+  document.getElementById("welcome-back").disabled = clamped === 0;
+  const isLast = clamped === slides.length - 1;
+  document.getElementById("welcome-real").classList.toggle("hidden", !isLast);
+  document.getElementById("welcome-next").innerHTML = isLast
+    ? `${icon("play")}Запустить демо`
+    : `Далее ${icon("arrow-right")}`;
+}
+
+function getTourSteps() {
+  return [
+    {
+      view: "dashboard",
+      target: "#account-card",
+      title: "Аккаунт и баланс",
+      text: "Здесь показаны текущий профиль, режим работы («Демо» или реальный аккаунт) и ваш баланс с индикатором доступных к выводу средств.",
+    },
+    {
+      view: "dashboard",
+      target: "#theme-switcher-top",
+      title: "4 стиля оформления",
+      text: "Переключайте стиль приложения в один клик: тёмное стекло «Обсидиан», золотой «Терминал», «Светлая» студия или сетка «Изумруд».",
+    },
+    {
+      view: "dashboard",
+      target: () => (state.isDemo ? "#demo-sim-bar" : "#logs-list"),
+      title: () => (state.isDemo ? "Симулятор демо-режима" : "Лента событий"),
+      text: () =>
+        state.isDemo
+          ? "Нажмите «+ Сделка» или «+ Сообщение» — бот отработает событие локально, ничего не отправляя в Playerok."
+          : "В реальном времени здесь отображаются входящие сообщения, новые сделки, автовыдачи и действия планировщика.",
+    },
+    {
+      view: "dashboard",
+      target: "#tools-card",
+      title: "Быстрые инструменты",
+      text: "Отсюда в один клик открываются анализ цен конкурентов, сводка по чистой прибыли и ROI, диагностика системы и экспорт резервной копии.",
+    },
+    {
+      view: "warehouse",
+      target: "#wh-ingest-card",
+      title: "Умный склад и авто-расфасовка",
+      text: "Вставьте ключи, аккаунты (логин:пароль) или ссылки пачкой — бот разложит их по полкам, отсеет дубли и выдаст покупателю сразу после оплаты.",
+    },
+    {
+      view: "warehouse",
+      target: "#wh-shelves-grid",
+      title: "Себестоимость и шаблон выдачи",
+      text: "На каждой полке нажмите «Цена и шаблон», чтобы указать себестоимость 1 шт. для расчёта ROI и задать собственный текст сообщения при выдаче.",
+    },
+    {
+      view: "items",
+      target: "#items-card",
+      title: "Товары и анализ рынка",
+      text: "Управляйте лотами, поднимайте позиции и нажимайте «Рынок» у любого товара — откроется сравнение с конкурентами и кнопка применения рекомендуемой цены.",
+    },
+    {
+      view: "reviews",
+      target: "#stats-card",
+      title: "Отзывы, чистая прибыль и ROI",
+      text: "Таблица автоматически вычитает себестоимость выданных товаров со склада из выручки и показывает чистую прибыль и ROI за сутки, неделю, месяц и всё время.",
+    },
+    {
+      view: "automation",
+      target: "#auto-main-card",
+      title: "Автоматизация продаж",
+      text: "Настройте автоподнятие лотов, восстановление проданных, автовывод средств, чёрный список, ночной график и пользовательские !команды.",
+    },
+    {
+      view: "profile",
+      target: "#system-panel",
+      title: "Диагностика, бэкап и повтор обучения",
+      text: "Проверяйте систему, сохраняйте резервную копию настроек (.json) без секретных cookie, а само обучение всегда можно открыть кнопкой «Обучение» слева.",
+    },
+  ];
+}
+
+function startTour(stepIdx = 0) {
+  if (document.getElementById("app-shell").classList.contains("hidden")) return;
+  document.getElementById("tour-layer").classList.remove("hidden");
+  document.getElementById("tour-card").classList.remove("hidden");
+  showTourStep(stepIdx);
+}
+
+function endTour(markDone = true) {
+  state.tourIndex = -1;
+  const layer = document.getElementById("tour-layer");
+  const card = document.getElementById("tour-card");
+  if (layer) layer.classList.add("hidden");
+  if (card) card.classList.add("hidden");
+  if (markDone && !state.onboarding.tour_done) {
+    persistOnboarding({ tour_done: true });
+  }
+}
+
+function showTourStep(idx) {
+  const steps = getTourSteps();
+  const clamped = Math.max(0, Math.min(steps.length - 1, idx));
+  state.tourIndex = clamped;
+  const step = steps[clamped];
+
+  if (state.view !== step.view) {
+    switchView(step.view);
+  }
+
+  const title = typeof step.title === "function" ? step.title() : step.title;
+  const text = typeof step.text === "function" ? step.text() : step.text;
+  document.getElementById("tour-count").textContent = `Шаг ${clamped + 1} из ${steps.length}`;
+  document.getElementById("tour-bar").style.width = `${Math.round(((clamped + 1) / steps.length) * 100)}%`;
+  document.getElementById("tour-title").textContent = title;
+  document.getElementById("tour-text").textContent = text;
+  document.getElementById("tour-prev").disabled = clamped === 0;
+  document.getElementById("tour-next").textContent = clamped === steps.length - 1 ? "Готово" : "Далее";
+
+  setTimeout(() => positionTour(), 140);
+}
+
+function positionTour() {
+  if (state.tourIndex < 0) return;
+  const steps = getTourSteps();
+  const step = steps[state.tourIndex];
+  if (!step) return;
+
+  const sel = typeof step.target === "function" ? step.target() : step.target;
+  const el = document.querySelector(sel);
+  const spot = document.getElementById("tour-spot");
+  const card = document.getElementById("tour-card");
+  if (!el || !spot || !card) return;
+
+  el.scrollIntoView({ block: "nearest", behavior: "instant" });
+  const r = el.getBoundingClientRect();
+  const pad = 6;
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+
+  const top = Math.max(8, r.top - pad);
+  const left = Math.max(8, r.left - pad);
+  const width = Math.min(vw - left - 8, r.width + pad * 2);
+  const height = Math.min(vh - top - 8, Math.max(36, r.height + pad * 2));
+
+  spot.style.top = `${top}px`;
+  spot.style.left = `${left}px`;
+  spot.style.width = `${width}px`;
+  spot.style.height = `${height}px`;
+
+  const cardRect = card.getBoundingClientRect();
+  const cw = cardRect.width || 340;
+  const ch = cardRect.height || 180;
+  const gap = 14;
+
+  let cTop;
+  let cLeft;
+
+  // Prefer placing to the right when spotlighting narrow sidebar elements
+  if (left + width + gap + cw <= vw - 12 && width < vw * 0.45) {
+    cLeft = left + width + gap;
+    cTop = Math.max(12, Math.min(vh - ch - 12, top));
+  } else if (top + height + gap + ch <= vh - 12) {
+    cTop = top + height + gap;
+    cLeft = Math.max(12, Math.min(vw - cw - 12, left));
+  } else if (top - gap - ch >= 12) {
+    cTop = top - gap - ch;
+    cLeft = Math.max(12, Math.min(vw - cw - 12, left));
+  } else {
+    cTop = Math.max(12, vh - ch - 16);
+    cLeft = Math.max(12, vw - cw - 16);
+  }
+
+  card.style.top = `${cTop}px`;
+  card.style.left = `${cLeft}px`;
+}

@@ -1,0 +1,19 @@
+# Personal configs, cookies, profiles, warehouse data, and logs (NEVER publish!)
+bot_settings/
+bot_data/
+logs/
+runtime/
+
+# Python / build / IDE artifacts
+__pycache__/
+*.py[cod]
+*.egg-info/
+venv/
+.venv/
+dist/
+build/
+*.spec
+*.lnk
+.pytest_cache/
+.vscode/
+.idea/

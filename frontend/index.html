@@ -1,0 +1,961 @@
+<!DOCTYPE html>
+<html lang="ru" data-type="software" data-theme="obsidian">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#07080a" />
+  <title>WaveDesk: локальный open-source помощник продавца</title>
+  <meta name="description" content="Локальное open-source приложение для учёта склада, быстрых ответов, сравнения цен и аналитики чистой прибыли." />
+  <link rel="icon" href="/favicon.ico?v=1.2.3" />
+  <link rel="stylesheet" href="/styles.css?v=1.2.3" />
+</head>
+<body>
+  <!-- Atmospheric theme canvas (taste-skill grounds: glow, grain, dot-matrix, studio sweep, ruled grid) -->
+  <div class="canvas-fx" aria-hidden="true"></div>
+
+  <!-- Icon sprite: line icons, 24px grid, 1.75 stroke -->
+  <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+    <symbol id="i-logo" viewBox="0 0 32 32">
+      <rect x="1.5" y="1.5" width="29" height="29" rx="8.5" fill="var(--logo-bg)" stroke="var(--logo-stroke)" stroke-width="1.4" />
+      <polyline points="8.3,21.2 12,24.2 16.9,17.6 21.8,23.3 25.4,16.9" fill="none" stroke="var(--logo-wave-1)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" opacity=".9" />
+      <polyline points="6.9,13.2 11,21.6 16,11.6 21,20.3 25.1,10.2" fill="none" stroke="var(--logo-wave-2)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+      <circle cx="25.1" cy="6.6" r="1.8" fill="var(--logo-dot)" />
+    </symbol>
+    <symbol id="i-activity" viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2" /></symbol>
+    <symbol id="i-warehouse" viewBox="0 0 24 24"><path d="M22 8.35V20a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8.35A2 2 0 0 1 3.26 6.5l8-3.2a2 2 0 0 1 1.48 0l8 3.2A2 2 0 0 1 22 8.35Z" /><path d="M6 18h12" /><path d="M6 14h12" /><rect x="6" y="10" width="12" height="12" /></symbol>
+    <symbol id="i-message" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></symbol>
+    <symbol id="i-receipt" viewBox="0 0 24 24"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z" /><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8" /><path d="M12 17.5v-11" /></symbol>
+    <symbol id="i-tag" viewBox="0 0 24 24"><path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z" /><circle cx="7.5" cy="7.5" r="1" fill="currentColor" /></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" /></symbol>
+    <symbol id="i-zap" viewBox="0 0 24 24"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z" /></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16" rx="1" /><rect x="14" y="4" width="4" height="16" rx="1" /></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M6 3l14 9-14 9V3z" /></symbol>
+    <symbol id="i-switch" viewBox="0 0 24 24"><path d="m17 2 4 4-4 4" /><path d="M3 11v-1a4 4 0 0 1 4-4h14" /><path d="m7 22-4-4 4-4" /><path d="M21 13v1a4 4 0 0 1-4 4H3" /></symbol>
+    <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 2v10" /><path d="M18.4 6.6a9 9 0 1 1-12.77.04" /></symbol>
+    <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" /><path d="M12 17h.01" /></symbol>
+    <symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="m5 12 7-7 7 7" /><path d="M12 19V5" /></symbol>
+    <symbol id="i-rotate" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14" /><path d="M12 5v14" /></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="m7 10 5 5 5-5" /><path d="M12 15V3" /></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="m17 8-5-5-5 5" /><path d="M12 3v12" /></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" /><path d="M14 2v4a2 2 0 0 0 2 2h4" /></symbol>
+    <symbol id="i-wand" viewBox="0 0 24 24"><path d="m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72" /><path d="m14 7 3 3" /><path d="M5 6v4" /><path d="M19 14v4" /><path d="M10 2v2" /><path d="M7 8H3" /><path d="M21 16h-4" /></symbol>
+    <symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 3v18h18" /><path d="M18 17V9" /><path d="M13 17V5" /><path d="M8 17v-3" /></symbol>
+    <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" /></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" /><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /></symbol>
+    <symbol id="i-eraser" viewBox="0 0 24 24"><path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21" /><path d="M22 21H7" /><path d="m5 11 9 9" /></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /><path d="M12 9v4" /><path d="M12 17h.01" /></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5" /></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" /><path d="m9 12 2 2 4-4" /></symbol>
+    <symbol id="i-wallet" viewBox="0 0 24 24"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1" /><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4" /></symbol>
+    <symbol id="i-paperclip" viewBox="0 0 24 24"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" /></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z" /><path d="m21.854 2.147-10.94 10.939" /></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" /><path d="M21 3v5h-5" /><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" /><path d="M8 16H3v5" /></symbol>
+    <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14" /><path d="m12 5 7 7-7 7" /></symbol>
+    <symbol id="i-gamepad" viewBox="0 0 24 24"><path d="M6 12h4" /><path d="M8 10v4" /><path d="M15 13h.01" /><path d="M18 11h.01" /><rect width="20" height="12" x="2" y="6" rx="2" /></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24"><path d="m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4" /><path d="m21 2-9.6 9.6" /><circle cx="7.5" cy="15.5" r="5.5" /></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2" /><circle cx="9" cy="9" r="2" /><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" /></symbol>
+    <symbol id="i-flag" viewBox="0 0 24 24"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" /><path d="M4 22v-7" /></symbol>
+    <symbol id="i-bot" viewBox="0 0 24 24"><path d="M12 8V4H8" /><rect width="16" height="12" x="4" y="8" rx="2" /><path d="M2 14h2" /><path d="M20 14h2" /><path d="M15 13v2" /><path d="M9 13v2" /></symbol>
+    <symbol id="i-palette" viewBox="0 0 24 24"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor" /><circle cx="17.5" cy="10.5" r=".5" fill="currentColor" /><circle cx="8.5" cy="7.5" r=".5" fill="currentColor" /><circle cx="6.5" cy="12.5" r=".5" fill="currentColor" /><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z" /></symbol>
+    <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><circle cx="12" cy="12" r="6" /><circle cx="12" cy="12" r="2" /></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><path d="M12 16v-4" /><path d="M12 8h.01" /></symbol>
+  </svg>
+
+  <div id="toast-container" aria-live="polite"></div>
+
+  <!-- MODAL -->
+  <div id="modal-backdrop" class="modal-backdrop hidden">
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <div class="card-head">
+        <h3 id="modal-title">Окно</h3>
+        <button id="modal-close" class="icon-btn" aria-label="Закрыть окно"><svg class="i"><use href="#i-x" /></svg></button>
+      </div>
+      <div id="modal-body" class="form-stack mt-12"></div>
+    </div>
+  </div>
+
+  <!-- FIRST-RUN WELCOME (4 slides: flow, style picker, demo, cookie) -->
+  <div id="welcome-backdrop" class="modal-backdrop hidden">
+    <div class="welcome-card" role="dialog" aria-modal="true" aria-labelledby="welcome-title">
+      <div class="welcome-top">
+        <div class="welcome-steps" id="welcome-dots" aria-hidden="true">
+          <span class="dot active"></span><span class="dot"></span><span class="dot"></span><span class="dot"></span>
+        </div>
+        <button id="welcome-skip" class="btn btn-ghost btn-xs">Пропустить</button>
+      </div>
+
+      <div class="welcome-slide" data-slide="0">
+        <div class="welcome-figure">
+          <div class="flow">
+            <div class="flow-node"><svg class="i"><use href="#i-message" /></svg><span>Покупатель пишет</span></div>
+            <div class="flow-line"><i></i></div>
+            <div class="flow-node flow-node--main"><svg class="i"><use href="#i-bot" /></svg><span>WaveDesk</span></div>
+            <div class="flow-line"><i></i></div>
+            <div class="flow-node"><svg class="i"><use href="#i-key" /></svg><span>Товар выдан</span></div>
+          </div>
+        </div>
+        <h2 id="welcome-title">Локальный open-source помощник для работы с заказами</h2>
+        <p class="lead">Работает полностью на вашем компьютере (127.0.0.1) без сторонних серверов. Помогает вести умный склад, быстро отвечать покупателям, сравнивать цены и считать чистую прибыль.</p>
+      </div>
+
+      <div class="welcome-slide hidden" data-slide="1">
+        <div class="theme-cards" data-theme-group>
+          <button type="button" class="theme-card active" data-set-theme="obsidian">
+            <span class="tc-preview tc-preview--obsidian"><i></i><b></b></span>
+            <span class="tc-title">Обсидиан</span>
+            <span class="tc-sub">Тёмное стекло и алый свет</span>
+          </button>
+          <button type="button" class="theme-card" data-set-theme="terminal">
+            <span class="tc-preview tc-preview--terminal"><i></i><b></b></span>
+            <span class="tc-title">Терминал</span>
+            <span class="tc-sub">Тёмный графит · золото</span>
+          </button>
+          <button type="button" class="theme-card" data-set-theme="light">
+            <span class="tc-preview tc-preview--light"><i></i><b></b></span>
+            <span class="tc-title">Светлая</span>
+            <span class="tc-sub">Чистая студия · синий</span>
+          </button>
+          <button type="button" class="theme-card" data-set-theme="emerald">
+            <span class="tc-preview tc-preview--emerald"><i></i><b></b></span>
+            <span class="tc-title">Изумруд</span>
+            <span class="tc-sub">Тёмная сетка · изумруд</span>
+          </button>
+        </div>
+        <h2>Выберите стиль приложения</h2>
+        <p class="lead">Нажмите на любую карточку — оформление изменится мгновенно. Стиль всегда можно переключить в верхней панели приложения.</p>
+      </div>
+
+      <div class="welcome-slide hidden" data-slide="2">
+        <div class="welcome-figure">
+          <ul class="check-list">
+            <li><svg class="i"><use href="#i-check" /></svg>Аккаунт и cookie не требуются</li>
+            <li><svg class="i"><use href="#i-check" /></svg>Сделки, сообщения и отзывы создаёт симулятор</li>
+            <li><svg class="i"><use href="#i-check" /></svg>В реальный Playerok ничего не отправляется</li>
+          </ul>
+        </div>
+        <h2>Проверьте всё в демо-режиме</h2>
+        <p class="lead">В демо уже готовы полки склада, чаты и лоты. Нажмите «+ Сделка» на главном экране и посмотрите, как бот сам подберёт и выдаст товар.</p>
+      </div>
+
+      <div class="welcome-slide hidden" data-slide="3">
+        <div class="welcome-figure">
+          <ol class="howto">
+            <li><b>1</b><span>Войдите на playerok.com в браузере</span></li>
+            <li><b>2</b><span>Откройте расширение Cookie-Editor → Export → Header String</span></li>
+            <li><b>3</b><span>Вставьте строку в поле «Cookie» и нажмите «Подключить аккаунт»</span></li>
+          </ol>
+        </div>
+        <h2>Как подключить свой аккаунт</h2>
+        <p class="lead">Cookie сохраняется только локально в <code>bot_settings/config.json</code> и не попадает в резервные копии.</p>
+      </div>
+
+      <div class="welcome-actions">
+        <button id="welcome-back" class="btn btn-secondary" disabled>Назад</button>
+        <div class="welcome-actions-right">
+          <button id="welcome-real" class="btn btn-secondary hidden">Подключить аккаунт</button>
+          <button id="welcome-next" class="btn btn-primary">Далее <svg class="i"><use href="#i-arrow-right" /></svg></button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- OPTIONAL PRACTICE QUESTS MODAL -->
+  <div id="quests-backdrop" class="modal-backdrop hidden">
+    <div class="quests-card" role="dialog" aria-modal="true" aria-labelledby="quests-modal-title">
+      <div class="card-head">
+        <div>
+          <h3 id="quests-modal-title">Практические задачи по выбору</h3>
+          <p id="quests-progress-text" class="muted-sm">Выберите задачу — приложение проведёт по шагам и объяснит, зачем нужно каждое действие</p>
+        </div>
+        <button id="quests-close" class="icon-btn" aria-label="Закрыть задачи"><svg class="i"><use href="#i-x" /></svg></button>
+      </div>
+      <div class="quests-progress-track" aria-hidden="true"><i id="quests-progress-bar" style="width:0%"></i></div>
+      <div id="quests-list" class="quests-list"></div>
+      <div class="quests-footer">
+        <button id="btn-quests-reset" class="btn btn-ghost btn-xs" type="button">Сбросить прогресс</button>
+        <button id="btn-quests-hide" class="btn btn-secondary btn-xs" type="button">Скрыть кнопку в шапке</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- FLOATING STEP-BY-STEP TASK COACH (stays visible even over modals so user can follow actions live) -->
+  <aside id="quest-coach" class="quest-coach hidden" aria-live="polite" aria-label="Пошаговая задача">
+    <div class="qc-head">
+      <div class="qc-head-meta">
+        <span id="qc-step-badge" class="badge badge-demo">Шаг 1 из 3</span>
+        <strong id="qc-task-title">Название задачи</strong>
+      </div>
+      <button id="qc-close" class="icon-btn" type="button" aria-label="Свернуть задачу"><svg class="i"><use href="#i-x" /></svg></button>
+    </div>
+
+    <div class="qc-steps-dots" id="qc-steps-dots" aria-hidden="true"></div>
+
+    <div class="qc-block qc-do">
+      <div class="qc-label"><svg class="i"><use href="#i-target" /></svg><span id="qc-do-label">Что сделать</span></div>
+      <div id="qc-do-text" class="qc-text">Инструкция шага</div>
+    </div>
+
+    <div class="qc-block qc-why">
+      <div class="qc-label"><svg class="i"><use href="#i-info" /></svg>Зачем это нужно</div>
+      <div id="qc-why-text" class="qc-text muted-sm">Объяснение смысла действия</div>
+    </div>
+
+    <div class="qc-footer">
+      <button id="qc-all" class="btn btn-ghost btn-xs" type="button">Все задачи</button>
+      <div class="header-actions">
+        <button id="qc-focus" class="btn btn-secondary btn-xs" type="button">Показать где</button>
+        <button id="qc-skip-step" class="btn btn-primary btn-xs" type="button">Дальше</button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- GUIDED TOUR (first time inside the app) -->
+  <div id="tour-layer" class="tour-layer hidden" aria-hidden="true">
+    <div id="tour-spot" class="tour-spot"></div>
+  </div>
+  <div id="tour-card" class="tour-card hidden" role="dialog" aria-modal="false" aria-labelledby="tour-title">
+    <div class="tour-meta">
+      <span id="tour-count" class="muted-sm">Шаг 1 из 10</span>
+      <div class="tour-progress"><i id="tour-bar"></i></div>
+    </div>
+    <h3 id="tour-title">Заголовок</h3>
+    <p id="tour-text">Текст</p>
+    <div class="tour-actions">
+      <button id="tour-skip" class="btn btn-ghost btn-xs">Пропустить</button>
+      <div class="tour-actions-right">
+        <button id="tour-prev" class="btn btn-secondary btn-xs">Назад</button>
+        <button id="tour-next" class="btn btn-primary btn-xs">Далее</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- LOGIN GATE -->
+  <section id="login-screen" class="login-wrapper">
+    <div class="login-topbar">
+      <div class="brand-inline">
+        <svg class="logo-mark logo-mark--sm" aria-hidden="true"><use href="#i-logo" /></svg>
+        <span class="brand-title">WaveDesk</span>
+        <span class="badge badge-demo">v1.2</span>
+      </div>
+      <div class="theme-switcher" data-theme-group role="group" aria-label="Стиль оформления">
+        <button type="button" class="ts-btn active" data-set-theme="obsidian"><span class="ts-dot ts-dot--obsidian"></span>Обсидиан</button>
+        <button type="button" class="ts-btn" data-set-theme="terminal"><span class="ts-dot ts-dot--terminal"></span>Терминал</button>
+        <button type="button" class="ts-btn" data-set-theme="light"><span class="ts-dot ts-dot--light"></span>Светлая</button>
+        <button type="button" class="ts-btn" data-set-theme="emerald"><span class="ts-dot ts-dot--emerald"></span>Изумруд</button>
+      </div>
+    </div>
+
+    <div class="login-grid">
+      <aside class="login-intro">
+        <div class="eyebrow">Локальный open-source клиент · 100% на вашем ПК</div>
+        <h1 class="display-title">Умный склад, быстрые ответы и учёт чистой прибыли</h1>
+        <p class="lead-text">Приложение работает локально без облака и сторонних серверов. Запустите демо-песочницу или подключите свой аккаунт напрямую по cookie.</p>
+
+        <ol class="quickstart">
+          <li>
+            <span class="qs-num">1</span>
+            <div><strong>Запустите демо-песочницу</strong><p>Полный интерфейс с симулятором сделок, чатов и склада без входа.</p></div>
+          </li>
+          <li>
+            <span class="qs-num">2</span>
+            <div><strong>Загрузите товар пачкой</strong><p>Ключи, login:pass и ссылки раскладываются по полкам без дублей.</p></div>
+          </li>
+          <li>
+            <span class="qs-num">3</span>
+            <div><strong>Следите за ROI и рынком</strong><p>Сравнение с конкурентами в один клик и чистая прибыль после себестоимости.</p></div>
+          </li>
+        </ol>
+
+        <button id="btn-open-welcome" class="link-btn" type="button"><svg class="i"><use href="#i-help" /></svg>Открыть инструкцию старта</button>
+      </aside>
+
+      <div class="login-card">
+        <div class="demo-banner">
+          <div class="demo-banner-icon"><svg class="i"><use href="#i-gamepad" /></svg></div>
+          <div class="demo-banner-text">
+            <strong>Демо без аккаунта</strong>
+            <span class="muted-sm">Безопасная песочница с симулятором событий</span>
+          </div>
+          <button id="btn-login-demo" class="btn btn-primary">Запустить демо</button>
+        </div>
+
+        <div id="saved-login-box" class="panel-inset hidden">
+          <div class="row-between">
+            <div>
+              <div class="label-sm">Сохранённая сессия</div>
+              <div id="saved-cookie-info" class="mono-sm"></div>
+              <div id="saved-proxy-info" class="muted-sm"></div>
+            </div>
+            <button id="btn-login-saved" class="btn btn-secondary">Войти</button>
+          </div>
+        </div>
+
+        <div id="profiles-box" class="panel-inset hidden">
+          <div class="label-sm">Сохранённые профили</div>
+          <div id="profiles-list" class="profiles-list"></div>
+        </div>
+
+        <div id="import-console-box" class="panel-inset hidden">
+          <div class="row-between">
+            <div>
+              <div class="label-sm">Найдены настройки консольной версии</div>
+              <div class="muted-sm">Перенести cookie, прокси и правила автовыдачи</div>
+            </div>
+            <button id="btn-import-console" class="btn btn-secondary">Импортировать</button>
+          </div>
+        </div>
+
+        <div class="divider"><span>или свой аккаунт Playerok</span></div>
+
+        <form id="cookie-login-form" class="form-stack">
+          <label>
+            <span>Cookie Playerok (Header String или JSON)</span>
+            <textarea id="input-cookie" rows="3" placeholder="token=...; __ddg5_=...  или  [{...}]"></textarea>
+          </label>
+          <div class="grid-2">
+            <label>
+              <span>HTTP-прокси (опционально)</span>
+              <input id="input-proxy" type="text" placeholder="user:pass@ip:port" />
+            </label>
+            <label>
+              <span>User-Agent (опционально)</span>
+              <input id="input-ua" type="text" placeholder="Mozilla/5.0 ..." />
+            </label>
+          </div>
+          <p class="hint"><svg class="i"><use href="#i-lock" /></svg>Cookie хранится только на этом компьютере в bot_settings/config.json.</p>
+          <div class="login-actions">
+            <button type="submit" class="btn btn-secondary full-w">Подключить аккаунт</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </section>
+
+  <!-- MAIN DESKTOP SHELL -->
+  <div id="app-shell" class="app-shell hidden">
+    <aside class="sidebar">
+      <div class="sidebar-top">
+        <div class="sidebar-brand">
+          <svg class="logo-mark logo-mark--sm" aria-hidden="true"><use href="#i-logo" /></svg>
+          <div>
+            <div class="brand-title">WaveDesk</div>
+            <div class="brand-sub" id="app-version">Desktop v1.2.0</div>
+          </div>
+        </div>
+
+        <div class="account-card" id="account-card">
+          <div class="row-between">
+            <span id="acc-username" class="acc-name">@user</span>
+            <span id="acc-badge" class="badge badge-demo">Демо</span>
+          </div>
+          <div id="acc-balance" class="acc-balance">0 ₽</div>
+          <div class="bal-meter" aria-hidden="true"><i id="bal-bar-avail" style="width:80%"></i></div>
+          <div id="acc-balance-sub" class="muted-sm">Доступно: 0 ₽</div>
+        </div>
+
+        <nav class="nav-list" aria-label="Разделы">
+          <div class="nav-group-label">Работа</div>
+          <button class="nav-item active" data-view="dashboard"><svg class="i"><use href="#i-activity" /></svg><span>Монитор</span></button>
+          <button class="nav-item" data-view="warehouse">
+            <svg class="i"><use href="#i-warehouse" /></svg><span>Склад</span>
+            <span id="nav-wh-badge" class="badge badge-demo">0</span>
+          </button>
+          <button class="nav-item" data-view="chats"><svg class="i"><use href="#i-message" /></svg><span>Чаты</span></button>
+          <button class="nav-item" data-view="deals"><svg class="i"><use href="#i-receipt" /></svg><span>Сделки</span></button>
+
+          <div class="nav-group-label">Аналитика</div>
+          <button class="nav-item" data-view="items"><svg class="i"><use href="#i-tag" /></svg><span>Товары и рынок</span></button>
+          <button class="nav-item" data-view="reviews"><svg class="i"><use href="#i-star" /></svg><span>Отзывы и прибыль</span></button>
+
+          <div class="nav-group-label">Система</div>
+          <button class="nav-item" data-view="automation"><svg class="i"><use href="#i-zap" /></svg><span>Автоматизация</span></button>
+          <button class="nav-item" data-view="profile"><svg class="i"><use href="#i-user" /></svg><span>Профиль и система</span></button>
+        </nav>
+      </div>
+
+      <div class="sidebar-bottom">
+        <button id="btn-toggle-pause" class="btn btn-secondary full-w"><svg class="i"><use href="#i-pause" /></svg>Пауза автоматизации</button>
+        <div class="sidebar-row">
+          <button id="btn-start-tour" class="btn btn-ghost btn-xs" title="Показать обучение снова"><svg class="i"><use href="#i-help" /></svg>Обучение</button>
+          <button id="btn-logout" class="btn btn-ghost btn-xs" title="Сменить аккаунт"><svg class="i"><use href="#i-switch" /></svg>Аккаунт</button>
+        </div>
+        <button id="btn-quit" class="btn btn-danger-ghost btn-xs full-w"><svg class="i"><use href="#i-power" /></svg>Закрыть приложение</button>
+      </div>
+    </aside>
+
+    <div class="workspace">
+      <header class="topbar" id="app-topbar">
+        <div class="topbar-left">
+          <span id="topbar-title" class="topbar-title">Монитор</span>
+          <span id="engine-state-pill" class="badge badge-ok">Активен</span>
+        </div>
+        <div class="topbar-right">
+          <button type="button" id="btn-open-quests" class="quest-pill" title="Практические пошаговые задачи по выбору">
+            <svg class="i"><use href="#i-target" /></svg>
+            <span>Задачи</span>
+            <span id="quests-pill-count" class="quest-pill-count">0/6</span>
+          </button>
+          <div class="theme-switcher" id="theme-switcher-top" data-theme-group role="group" aria-label="Выбор стиля">
+            <button type="button" class="ts-btn active" data-set-theme="obsidian" title="Тёмное стекло"><span class="ts-dot ts-dot--obsidian"></span>Обсидиан</button>
+            <button type="button" class="ts-btn" data-set-theme="terminal" title="Графит и золото"><span class="ts-dot ts-dot--terminal"></span>Терминал</button>
+            <button type="button" class="ts-btn" data-set-theme="light" title="Светлая студия"><span class="ts-dot ts-dot--light"></span>Светлая</button>
+            <button type="button" class="ts-btn" data-set-theme="emerald" title="Тёмная сетка и изумруд"><span class="ts-dot ts-dot--emerald"></span>Изумруд</button>
+          </div>
+        </div>
+      </header>
+
+      <main class="main-content" id="main-content">
+        <!-- DASHBOARD -->
+        <section id="view-dashboard" class="view active">
+          <div class="bento-hero">
+            <div class="bento-hero-main">
+              <div>
+                <div class="eyebrow">Центр управления</div>
+                <h2>Монитор продаж и автовыдачи</h2>
+                <p class="muted-sm">Следите за событиями, остатками склада и запускайте быстрые операции в один клик.</p>
+              </div>
+              <div class="header-actions">
+                <button id="btn-bump-now" class="btn btn-primary"><svg class="i"><use href="#i-arrow-up" /></svg>Поднять лоты</button>
+                <button id="btn-restore-now" class="btn btn-secondary"><svg class="i"><use href="#i-rotate" /></svg>Восстановить лоты</button>
+              </div>
+            </div>
+
+            <div class="spark-panel" aria-label="Пульс активности сессии">
+              <div class="row-between">
+                <span class="label-sm">Активность сессии</span>
+                <span id="spark-total" class="mono-sm">0 событий</span>
+              </div>
+              <svg id="dash-sparkline" class="spark-svg" viewBox="0 0 220 52" preserveAspectRatio="none" aria-hidden="true">
+                <defs>
+                  <linearGradient id="spark-grad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="var(--accent)" stop-opacity="0.35" />
+                    <stop offset="100%" stop-color="var(--accent)" stop-opacity="0" />
+                  </linearGradient>
+                </defs>
+                <path id="spark-area" d="M0 44 L220 44 L220 52 L0 52 Z" fill="url(#spark-grad)" />
+                <path id="spark-line" d="M0 44 L220 44" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </div>
+          </div>
+
+          <div id="listener-error-banner" class="alert-err hidden"></div>
+
+          <div id="demo-sim-bar" class="demo-bar hidden">
+            <div class="demo-bar-text">
+              <strong>Симулятор демо-режима</strong>
+              <span class="muted-sm">Создайте событие и проверьте реакцию бота и выдачу со склада</span>
+            </div>
+            <div class="header-actions">
+              <button class="btn btn-secondary btn-xs" onclick="simEvent('command')"><svg class="i"><use href="#i-plus" /></svg>Команда</button>
+              <button class="btn btn-secondary btn-xs" onclick="simEvent('message')"><svg class="i"><use href="#i-plus" /></svg>Сообщение</button>
+              <button class="btn btn-secondary btn-xs" onclick="simEvent('deal')"><svg class="i"><use href="#i-plus" /></svg>Сделка</button>
+              <button class="btn btn-secondary btn-xs" onclick="simEvent('review')"><svg class="i"><use href="#i-plus" /></svg>Отзыв</button>
+              <label class="auto-sim-pill">
+                <input type="checkbox" id="chk-auto-sim" /> Поток 6 с
+              </label>
+            </div>
+          </div>
+
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <div class="kpi-top">
+                <span class="kpi-label">Входящие сообщения</span>
+                <span class="chip-icon chip--blue"><svg class="i"><use href="#i-message" /></svg></span>
+              </div>
+              <div id="kpi-msg-in" class="kpi-value">0</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-top">
+                <span class="kpi-label">Новые сделки</span>
+                <span class="chip-icon chip--amber"><svg class="i"><use href="#i-receipt" /></svg></span>
+              </div>
+              <div id="kpi-deals" class="kpi-value">0</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-top">
+                <span class="kpi-label">Выдано автоматически</span>
+                <span class="chip-icon chip--green"><svg class="i"><use href="#i-zap" /></svg></span>
+              </div>
+              <div id="kpi-ad" class="kpi-value">0</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-top">
+                <span class="kpi-label">На складе / выдано</span>
+                <span class="chip-icon chip--coral"><svg class="i"><use href="#i-warehouse" /></svg></span>
+              </div>
+              <div id="kpi-wh" class="kpi-value">0 / 0</div>
+              <div class="kpi-bar" aria-hidden="true"><i id="kpi-wh-bar" style="width:0%"></i></div>
+            </div>
+          </div>
+
+          <div class="bento-split">
+            <div class="card">
+              <div class="card-head">
+                <h3>Лента событий</h3>
+                <span class="muted-sm">Реальное время</span>
+              </div>
+              <div id="logs-list" class="logs-box"></div>
+            </div>
+
+            <div class="card" id="tools-card">
+              <div class="card-head">
+                <h3>Инструменты</h3>
+                <span class="muted-sm">Быстрый переход</span>
+              </div>
+              <div class="v1-tools-grid">
+                <button type="button" class="tool-tile" id="dash-go-market">
+                  <div class="tool-head">
+                    <span class="chip-icon chip--blue"><svg class="i"><use href="#i-chart" /></svg></span>
+                    <svg class="i m-arrow"><use href="#i-arrow-right" /></svg>
+                  </div>
+                  <strong>Анализ рынка</strong>
+                  <span class="muted-sm">Цены конкурентов и подбор цены</span>
+                </button>
+                <button type="button" class="tool-tile" id="dash-go-roi">
+                  <div class="tool-head">
+                    <span class="chip-icon chip--green"><svg class="i"><use href="#i-wallet" /></svg></span>
+                    <svg class="i m-arrow"><use href="#i-arrow-right" /></svg>
+                  </div>
+                  <strong>Прибыль и ROI</strong>
+                  <span id="dash-roi-val" class="tool-metric">0 ₽ · ROI —</span>
+                </button>
+                <button type="button" class="tool-tile" id="dash-go-diag">
+                  <div class="tool-head">
+                    <span class="chip-icon chip--amber"><svg class="i"><use href="#i-shield" /></svg></span>
+                    <svg class="i m-arrow"><use href="#i-arrow-right" /></svg>
+                  </div>
+                  <strong>Диагностика</strong>
+                  <span class="muted-sm">Папки, конфиги и подключение</span>
+                </button>
+                <button type="button" class="tool-tile" id="dash-go-backup">
+                  <div class="tool-head">
+                    <span class="chip-icon chip--coral"><svg class="i"><use href="#i-download" /></svg></span>
+                    <svg class="i m-arrow"><use href="#i-arrow-right" /></svg>
+                  </div>
+                  <strong>Резервная копия</strong>
+                  <span class="muted-sm">Экспорт правил и склада (.json)</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- SMART WAREHOUSE -->
+        <section id="view-warehouse" class="view">
+          <header class="view-header">
+            <div>
+              <h2>Склад</h2>
+              <p class="muted-sm">Раскладывает товар по полкам, отсеивает дубли и выдаёт после оплаты</p>
+            </div>
+            <div class="header-actions">
+              <button id="btn-new-shelf" class="btn btn-secondary"><svg class="i"><use href="#i-plus" /></svg>Новая полка</button>
+              <a class="btn btn-secondary" href="/api/warehouse/export.csv" download="warehouse_issued.csv"><svg class="i"><use href="#i-download" /></svg>Выдачи в CSV</a>
+            </div>
+          </header>
+
+          <div class="card" id="wh-ingest-card">
+            <div class="card-head">
+              <h3>Приёмка товара</h3>
+              <div class="header-actions">
+                <button type="button" id="btn-wh-demo-fill" class="btn btn-ghost btn-xs"><svg class="i"><use href="#i-wand" /></svg>Вставить пример</button>
+                <label class="btn btn-ghost btn-xs">
+                  <svg class="i"><use href="#i-file" /></svg>Загрузить .txt
+                  <input type="file" id="wh-file-input" accept=".txt,.csv" class="hidden" />
+                </label>
+              </div>
+            </div>
+            <form id="wh-ingest-form" class="form-stack">
+              <div class="grid-2">
+                <label>
+                  <span>Куда раскладывать</span>
+                  <select id="wh-target-shelf" class="select-inp">
+                    <option value="AUTO">Автоматически по формату строки</option>
+                  </select>
+                </label>
+                <div class="muted-sm hint-block">
+                  Понимает теги <code>[Полка]</code> и <code>#слово</code>, ключи <code>XXXX-XXXX-XXXX</code>, аккаунты <code>логин:пароль</code> и ссылки.
+                </div>
+              </div>
+              <textarea id="wh-bulk-text" rows="6" placeholder="Каждый ключ, логин:пароль, ссылка или промокод — с новой строки"></textarea>
+              <div class="row-between">
+                <span id="wh-ingest-result" class="muted-sm">Дубли среди склада и уже выданных товаров отсеиваются сами.</span>
+                <button type="submit" class="btn btn-primary"><svg class="i"><use href="#i-plus" /></svg>Принять на склад</button>
+              </div>
+            </form>
+          </div>
+
+          <div id="wh-shelves-grid" class="auto-grid"></div>
+
+          <div class="card">
+            <div class="card-head">
+              <h3>Журнал выдач</h3>
+              <input id="wh-search" type="text" placeholder="Ник, сделка или ключ" class="search-inp" aria-label="Поиск по журналу выдач" />
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr><th>Дата</th><th>Полка</th><th>Покупатель</th><th>Сделка</th><th>Товар</th><th>Выданные данные</th></tr>
+                </thead>
+                <tbody id="wh-issued-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- CHATS -->
+        <section id="view-chats" class="view">
+          <header class="view-header">
+            <div>
+              <h2>Чаты</h2>
+              <p class="muted-sm">Переписка с покупателями. Скриншот можно вставить через Ctrl+V</p>
+            </div>
+            <button id="btn-refresh-chats" class="btn btn-secondary"><svg class="i"><use href="#i-refresh" /></svg>Обновить</button>
+          </header>
+
+          <div class="chats-layout">
+            <div class="card chat-list-panel">
+              <div id="chat-list" class="list-stack"></div>
+            </div>
+            <div class="card chat-thread-panel">
+              <div class="card-head">
+                <span id="chat-thread-title" class="thread-title">Выберите чат слева</span>
+                <button id="btn-mark-read" class="btn btn-ghost btn-xs hidden"><svg class="i"><use href="#i-check" /></svg>Прочитано</button>
+              </div>
+              <div id="chat-messages" class="messages-box"></div>
+              <div id="fast-reply-chips" class="chips-row"></div>
+              <div id="chat-img-preview" class="muted-sm hidden img-preview"></div>
+              <form id="chat-send-form" class="chat-input-row">
+                <label class="icon-btn" title="Прикрепить изображение" aria-label="Прикрепить изображение">
+                  <svg class="i"><use href="#i-paperclip" /></svg>
+                  <input type="file" id="chat-file-input" accept="image/*" class="hidden" />
+                </label>
+                <input id="chat-input-text" type="text" placeholder="Сообщение покупателю" disabled aria-label="Текст сообщения" />
+                <button id="chat-send-btn" type="submit" class="btn btn-primary" disabled><svg class="i"><use href="#i-send" /></svg>Отправить</button>
+              </form>
+            </div>
+          </div>
+        </section>
+
+        <!-- DEALS -->
+        <section id="view-deals" class="view">
+          <header class="view-header">
+            <div>
+              <h2>Сделки</h2>
+              <p class="muted-sm">Подтверждение выдачи, возвраты, жалобы и экспорт</p>
+            </div>
+            <div class="header-actions">
+              <div class="pill-group" id="deal-filters">
+                <button class="pill active" data-status="ALL">Все</button>
+                <button class="pill" data-status="PAID">Оплачены</button>
+                <button class="pill" data-status="SENT">Отправлены</button>
+                <button class="pill" data-status="CONFIRMED">Выполнены</button>
+                <button class="pill" data-status="ROLLED_BACK">Возвраты</button>
+              </div>
+              <a class="btn btn-secondary btn-xs" href="/api/deals/export.csv" download="deals.csv"><svg class="i"><use href="#i-download" /></svg>CSV</a>
+            </div>
+          </header>
+          <div class="card">
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr><th>ID</th><th>Покупатель</th><th>Товар</th><th>Сумма</th><th>Статус</th><th>Дата</th><th>Действия</th></tr>
+                </thead>
+                <tbody id="deals-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ITEMS -->
+        <section id="view-items" class="view">
+          <header class="view-header">
+            <div>
+              <h2>Товары и рынок</h2>
+              <p class="muted-sm">Лоты, поднятие, восстановление и цены конкурентов</p>
+            </div>
+            <div class="header-actions">
+              <div class="pill-group" id="item-filters">
+                <button class="pill active" data-status="APPROVED">Активные</button>
+                <button class="pill" data-status="EXPIRED">Истёкшие</button>
+                <button class="pill" data-status="SOLD">Проданные</button>
+                <button class="pill" data-status="PENDING_APPROVAL">На проверке</button>
+              </div>
+              <button id="btn-create-item" class="btn btn-primary btn-xs"><svg class="i"><use href="#i-plus" /></svg>Создать лот</button>
+            </div>
+          </header>
+          <div class="card" id="items-card">
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr><th>Название</th><th>Цена</th><th>Приоритет</th><th>Просмотры</th><th>Статус</th><th>Действия</th></tr>
+                </thead>
+                <tbody id="items-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- REVIEWS & STATS -->
+        <section id="view-reviews" class="view">
+          <header class="view-header">
+            <div>
+              <h2>Отзывы и прибыль</h2>
+              <p class="muted-sm">Чистая прибыль = выручка минус себестоимость с полок склада</p>
+            </div>
+            <div class="pill-group" id="review-filters">
+              <button class="pill active" data-rating="0">Все отзывы</button>
+              <button class="pill" data-rating="5">5 ★</button>
+              <button class="pill" data-rating="4">4 ★</button>
+            </div>
+          </header>
+
+          <div class="card" id="stats-card">
+            <h3>Продажи и чистая прибыль</h3>
+            <div class="table-wrap mt-12">
+              <table class="data-table">
+                <thead>
+                  <tr><th>Период</th><th>Заказы</th><th>Завершены</th><th>Возвраты</th><th>Выручка</th><th>Себест.</th><th>Прибыль / ROI</th><th>Топ товар</th></tr>
+                </thead>
+                <tbody id="stats-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>Последние отзывы</h3>
+            <div class="table-wrap mt-12">
+              <table class="data-table">
+                <thead>
+                  <tr><th>Оценка</th><th>Покупатель</th><th>Товар</th><th>Отзыв</th><th>Дата</th></tr>
+                </thead>
+                <tbody id="reviews-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- AUTOMATION -->
+        <section id="view-automation" class="view">
+          <header class="view-header">
+            <div>
+              <h2>Автоматизация</h2>
+              <p class="muted-sm">Что бот делает сам: поднятие, подтверждение, вывод, ответы и график</p>
+            </div>
+          </header>
+
+          <div class="auto-grid">
+            <div class="card" id="auto-main-card">
+              <h3>Основные настройки</h3>
+              <div class="toggle-list mt-12">
+                <label class="toggle-row"><span>Поднимать лоты по таймеру</span><input type="checkbox" id="tg-auto-bump" /></label>
+                <label class="toggle-row"><span>Восстанавливать проданные</span><input type="checkbox" id="tg-restore-sold" /></label>
+                <label class="toggle-row"><span>Восстанавливать истёкшие</span><input type="checkbox" id="tg-restore-expired" /></label>
+                <label class="toggle-row"><span>Подтверждать отправленные сделки</span><input type="checkbox" id="tg-auto-complete" /></label>
+                <label class="toggle-row"><span>Подпись в ответах бота</span><input type="checkbox" id="tg-watermark" /></label>
+                <label class="toggle-row"><span>Отмечать чаты прочитанными</span><input type="checkbox" id="tg-read-chat" /></label>
+                <label class="toggle-row"><span>Звук и уведомления</span><input type="checkbox" id="tg-sound-alerts" /></label>
+              </div>
+              <div class="grid-2 mt-12">
+                <label>
+                  <span class="muted-sm">Интервал поднятия, сек</span>
+                  <input id="inp-bump-interval" type="text" value="3600" />
+                </label>
+                <label>
+                  <span class="muted-sm">Текст подписи</span>
+                  <input id="inp-wm-text" type="text" value="WaveDesk" />
+                </label>
+              </div>
+              <button id="btn-save-toggles" class="btn btn-primary mt-12">Сохранить настройки</button>
+            </div>
+
+            <div class="card">
+              <h3>Автовывод средств</h3>
+              <div class="form-stack mt-12">
+                <label class="toggle-row"><span>Выводить автоматически от 500 ₽</span><input type="checkbox" id="tg-auto-withdraw" /></label>
+                <div class="grid-2">
+                  <label>
+                    <span class="muted-sm">Способ вывода</span>
+                    <select id="wd-type" class="select-inp">
+                      <option value="">Не выбран</option>
+                      <option value="sbp">СБП</option>
+                      <option value="card">Карта РФ</option>
+                      <option value="usdt">USDT (TRC20)</option>
+                    </select>
+                  </label>
+                  <label>
+                    <span class="muted-sm">Интервал, сек</span>
+                    <input id="wd-interval" type="text" value="86400" />
+                  </label>
+                </div>
+                <div id="wd-sbp-fields" class="grid-2 hidden">
+                  <label><span class="muted-sm">Телефон СБП</span><input id="wd-sbp-phone" type="text" placeholder="+7 900 000-00-00" /></label>
+                  <label><span class="muted-sm">Банк СБП</span><select id="wd-sbp-bank" class="select-inp"></select></label>
+                </div>
+                <div id="wd-card-fields" class="hidden">
+                  <label><span class="muted-sm">Привязанная карта</span><select id="wd-card-id" class="select-inp"></select></label>
+                </div>
+                <div id="wd-usdt-fields" class="hidden">
+                  <label><span class="muted-sm">Адрес USDT (TRC20)</span><input id="wd-usdt-addr" type="text" placeholder="T..." /></label>
+                </div>
+                <button id="btn-save-withdraw" class="btn btn-secondary">Сохранить реквизиты</button>
+              </div>
+            </div>
+
+            <div class="card">
+              <h3>Чёрный список и график</h3>
+              <div class="form-stack mt-12">
+                <label class="toggle-row"><span>Не отвечать и не выдавать товар из ЧС</span><input type="checkbox" id="tg-bl-block" /></label>
+                <label>
+                  <span class="muted-sm">Ники в чёрном списке, через запятую или с новой строки</span>
+                  <textarea id="inp-blacklist" rows="2" placeholder="scammer1, bad_buyer"></textarea>
+                </label>
+                <label class="toggle-row"><span>Автоответ в нерабочее время (МСК)</span><input type="checkbox" id="tg-sched-enabled" /></label>
+                <div class="grid-2">
+                  <label><span class="muted-sm">Начало работы, час 0–23</span><input id="inp-sched-start" type="text" value="9" /></label>
+                  <label><span class="muted-sm">Конец работы, час 0–23</span><input id="inp-sched-end" type="text" value="23" /></label>
+                </div>
+                <textarea id="inp-sched-msg" rows="2" placeholder="Сообщение в нерабочее время" aria-label="Сообщение в нерабочее время"></textarea>
+                <button id="btn-save-extras" class="btn btn-secondary">Сохранить список и график</button>
+              </div>
+            </div>
+
+            <div class="card">
+              <h3>Фильтры товаров</h3>
+              <div class="form-stack mt-12">
+                <select id="fl-target" class="select-inp" aria-label="Для какой функции фильтр">
+                  <option value="auto_bump_items">Для поднятия</option>
+                  <option value="auto_restore_items">Для восстановления</option>
+                  <option value="auto_complete_deals">Для подтверждения</option>
+                </select>
+                <label class="toggle-row"><span id="fl-all-label">Применять ко всем товарам</span><input type="checkbox" id="tg-fl-all" /></label>
+                <label><span class="muted-sm">Включённые фразы: одна группа на строку, слова через запятую</span><textarea id="fl-included" rows="2"></textarea></label>
+                <label><span class="muted-sm">Исключённые фразы</span><textarea id="fl-excluded" rows="2"></textarea></label>
+                <button id="btn-save-filters" class="btn btn-secondary">Сохранить фильтры</button>
+              </div>
+            </div>
+
+            <div class="card">
+              <h3>Резервные правила автовыдачи</h3>
+              <div id="ad-list" class="list-stack mt-12"></div>
+              <form id="ad-add-form" class="form-stack mt-12">
+                <input id="ad-keywords" type="text" placeholder="Фразы из названия лота, через запятую" aria-label="Фразы из названия лота" />
+                <select id="ad-mode" class="select-inp" aria-label="Режим выдачи">
+                  <option value="piece">Поштучно, списывая из списка</option>
+                  <option value="message">Одно сообщение каждому</option>
+                </select>
+                <input id="ad-goods" type="text" placeholder="Товары через «;» или текст сообщения" aria-label="Товары или текст" />
+                <button type="submit" class="btn btn-secondary"><svg class="i"><use href="#i-plus" /></svg>Добавить правило</button>
+              </form>
+            </div>
+
+            <div class="card">
+              <h3>Команды и быстрые ответы</h3>
+              <div id="cmds-list" class="list-stack mt-12"></div>
+              <form id="cmd-add-form" class="form-stack mt-12">
+                <input id="cmd-name" type="text" placeholder="Команда, например !прайс" aria-label="Команда" />
+                <input id="cmd-text" type="text" placeholder="Ответ бота" aria-label="Ответ бота" />
+                <button type="submit" class="btn btn-secondary"><svg class="i"><use href="#i-plus" /></svg>Сохранить команду</button>
+              </form>
+              <hr class="sep" />
+              <div id="fast-list" class="list-stack"></div>
+              <form id="fast-add-form" class="form-stack mt-12">
+                <input id="fast-text" type="text" placeholder="Текст быстрого ответа" aria-label="Текст быстрого ответа" />
+                <button type="submit" class="btn btn-secondary"><svg class="i"><use href="#i-plus" /></svg>Добавить ответ</button>
+              </form>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>Сообщения на события</h3>
+            <div id="event-msgs-list" class="auto-grid mt-12"></div>
+          </div>
+        </section>
+
+        <!-- PROFILE & MODULES -->
+        <section id="view-profile" class="view">
+          <header class="view-header">
+            <div>
+              <h2>Профиль и система</h2>
+              <p class="muted-sm">Баланс, вывод, стиль оформления, диагностика, резервные копии и модули</p>
+            </div>
+            <button id="btn-withdraw-now" class="btn btn-primary"><svg class="i"><use href="#i-wallet" /></svg>Вывести баланс</button>
+          </header>
+
+          <div class="auto-grid">
+            <div class="card">
+              <h3>Профиль и подключение</h3>
+              <div id="profile-details" class="form-stack mt-12"></div>
+              <div class="panel-inset mt-12" id="system-panel">
+                <div class="label-sm">Диагностика и резервные копии</div>
+                <div class="header-actions mt-12">
+                  <button id="btn-run-diag" class="btn btn-secondary btn-xs"><svg class="i"><use href="#i-shield" /></svg>Проверить систему</button>
+                  <button id="btn-export-backup" class="btn btn-secondary btn-xs"><svg class="i"><use href="#i-download" /></svg>Скачать копию</button>
+                  <label class="btn btn-secondary btn-xs">
+                    <svg class="i"><use href="#i-upload" /></svg>Восстановить из копии
+                    <input type="file" id="inp-import-backup" accept=".json" class="hidden" />
+                  </label>
+                  <button id="btn-profile-quests" class="btn btn-ghost btn-xs" type="button"><svg class="i"><use href="#i-target" /></svg>Задачки</button>
+                </div>
+                <div id="diag-results" class="form-stack mt-12 hidden"></div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <h3>Стиль интерфейса</h3>
+                <span class="muted-sm">4 локальные темы</span>
+              </div>
+              <div class="theme-cards theme-cards--compact" data-theme-group>
+                <button type="button" class="theme-card active" data-set-theme="obsidian">
+                  <span class="tc-preview tc-preview--obsidian"><i></i><b></b></span>
+                  <span class="tc-title">Обсидиан</span>
+                  <span class="tc-sub">Тёмное стекло</span>
+                </button>
+                <button type="button" class="theme-card" data-set-theme="terminal">
+                  <span class="tc-preview tc-preview--terminal"><i></i><b></b></span>
+                  <span class="tc-title">Терминал</span>
+                  <span class="tc-sub">Графит · золото</span>
+                </button>
+                <button type="button" class="theme-card" data-set-theme="light">
+                  <span class="tc-preview tc-preview--light"><i></i><b></b></span>
+                  <span class="tc-title">Светлая</span>
+                  <span class="tc-sub">Светлая студия</span>
+                </button>
+                <button type="button" class="theme-card" data-set-theme="emerald">
+                  <span class="tc-preview tc-preview--emerald"><i></i><b></b></span>
+                  <span class="tc-title">Изумруд</span>
+                  <span class="tc-sub">Сетка · изумруд</span>
+                </button>
+              </div>
+              <hr class="sep" />
+              <div class="card-head">
+                <h3>Модули</h3>
+                <button id="btn-scan-modules" class="btn btn-ghost btn-xs"><svg class="i"><use href="#i-refresh" /></svg>Найти модули</button>
+              </div>
+              <div id="modules-list" class="list-stack"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>История транзакций</h3>
+            <div class="table-wrap mt-12">
+              <table class="data-table">
+                <thead>
+                  <tr><th>ID</th><th>Операция</th><th>Сумма</th><th>Статус</th><th>Дата</th></tr>
+                </thead>
+                <tbody id="tx-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script src="/app.js?v=1.2.3"></script>
+</body>
+</html>
