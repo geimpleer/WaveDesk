@@ -78,23 +78,28 @@ def main(argv: list[str] | None = None) -> int:
                     "--window-size=1280,820",
                     "--no-first-run",
                     "--no-default-browser-check",
+                    "--disable-background-mode",
+                    "--disable-features=msEdgeStartupBoost",
                 ],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
             start_ts = time.time()
-            saw_client = False
-            initial_hb = controller.last_heartbeat
             while not stop_event.is_set():
-                if controller.last_heartbeat != initial_hb:
-                    saw_client = True
-                if proc.poll() is not None:
-                    # Wait briefly in case browser handed off to existing window; stop if no heartbeat
-                    if not saw_client and (time.time() - start_ts) > 15:
+                now = time.time()
+                if controller.active_streams > 0:
+                    stop_event.wait(0.5)
+                    continue
+                if not controller.ever_connected:
+                    # Allow up to 60s for cold browser startup (e.g. fresh Windows / Sandbox)
+                    if proc.poll() is not None and (now - start_ts) > 60:
                         break
-                    if saw_client and (time.time() - controller.last_heartbeat) > 6:
+                elif controller.had_stream:
+                    # Window closed (SSE stream dropped); allow 4s grace for F5 page reload
+                    if (now - controller.last_client_seen) > 4.0:
                         break
-                elif saw_client and (time.time() - controller.last_heartbeat) > 12:
+                elif proc.poll() is not None and (now - controller.last_client_seen) > 15.0:
+                    # Fallback when SSE was unavailable and launcher process already exited
                     break
                 stop_event.wait(0.5)
             return 0

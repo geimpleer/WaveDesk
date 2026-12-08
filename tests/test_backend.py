@@ -6,6 +6,7 @@ import json
 import os
 import sys
 import threading
+import time
 import unittest
 import urllib.request
 
@@ -262,6 +263,22 @@ class DesktopBackendTests(unittest.TestCase):
 
         _, _, raw = self._req("/api/auth/logout", {})
         self.assertTrue(json.loads(raw)["ok"])
+
+    def test_keepalive_sse_stream_lifecycle(self):
+        self.assertEqual(self.ctrl.active_streams, 0)
+        resp = urllib.request.urlopen(f"http://127.0.0.1:{self.port}/api/keepalive", timeout=5)
+        try:
+            first_line = resp.readline().decode("utf-8")
+            self.assertIn("event: ready", first_line)
+            self.assertTrue(self.ctrl.ever_connected)
+            self.assertTrue(self.ctrl.had_stream)
+            self.assertEqual(self.ctrl.active_streams, 1)
+        finally:
+            resp.close()
+        deadline = time.time() + 4.0
+        while self.ctrl.active_streams > 0 and time.time() < deadline:
+            time.sleep(0.1)
+        self.assertEqual(self.ctrl.active_streams, 0)
 
 
 if __name__ == "__main__":

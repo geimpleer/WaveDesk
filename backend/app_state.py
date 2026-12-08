@@ -48,7 +48,12 @@ class AppController:
         self.engine: PlayerokBotEngine | None = None
         self.lock = threading.RLock()
         self.on_shutdown = on_shutdown
+        self.shutdown_event = threading.Event()
         self.last_heartbeat = time.time()
+        self.last_client_seen = self.last_heartbeat
+        self.ever_connected = False
+        self.had_stream = False
+        self.active_streams = 0
         self._modules_loaded = False
 
     def _ensure_modules(self) -> None:
@@ -60,7 +65,25 @@ class AppController:
         self._modules_loaded = True
 
     def touch_heartbeat(self) -> None:
-        self.last_heartbeat = time.time()
+        now = time.time()
+        self.ever_connected = True
+        self.last_heartbeat = now
+        self.last_client_seen = now
+
+    def client_stream_open(self) -> None:
+        now = time.time()
+        with self.lock:
+            self.active_streams += 1
+            self.ever_connected = True
+            self.had_stream = True
+            self.last_heartbeat = now
+            self.last_client_seen = now
+
+    def client_stream_close(self) -> None:
+        now = time.time()
+        with self.lock:
+            self.active_streams = max(0, self.active_streams - 1)
+            self.last_client_seen = now
 
     def _stop_engine(self) -> None:
         if self.engine is not None:
@@ -1088,6 +1111,7 @@ class AppController:
             return {"ok": True}
 
     def shutdown(self) -> None:
+        self.shutdown_event.set()
         with self.lock:
             self._stop_engine()
         if self.on_shutdown:

@@ -1169,7 +1169,34 @@ async function loadProfileAndModules() {
   }
 }
 
+let _keepaliveEs = null;
+let _heartbeatTimer = null;
+
+function startKeepalive() {
+  if (!_keepaliveEs && typeof EventSource !== "undefined") {
+    try {
+      _keepaliveEs = new EventSource("/api/keepalive");
+    } catch (e) {}
+  }
+  if (!_heartbeatTimer) {
+    api("/api/heartbeat", { method: "POST", body: "{}" }).catch(() => {});
+    _heartbeatTimer = setInterval(() => {
+      api("/api/heartbeat", { method: "POST", body: "{}" }).catch(() => {});
+    }, 5000);
+  }
+}
+
+window.addEventListener("pagehide", () => {
+  if (_keepaliveEs) {
+    try {
+      _keepaliveEs.close();
+    } catch (e) {}
+    _keepaliveEs = null;
+  }
+});
+
 document.addEventListener("DOMContentLoaded", () => {
+  startKeepalive();
   document.getElementById("modal-close").onclick = closeModal;
   document.getElementById("modal-backdrop").onclick = (ev) => {
     if (ev.target.id === "modal-backdrop") closeModal();

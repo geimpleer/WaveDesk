@@ -3,6 +3,9 @@ from __future__ import annotations
 import json
 import mimetypes
 import os
+import select
+import socket
+import time
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Callable
@@ -73,10 +76,53 @@ class _DesktopRequestHandler(BaseHTTPRequestHandler):
             return
         self._serve_file(target)
 
+    def _handle_keepalive(self) -> None:
+        c = self.controller
+        self.close_connection = True
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Cache-Control", "no-cache, no-store")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        c.client_stream_open()
+        last_ping = time.time()
+        try:
+            self.wfile.write(b"event: ready\ndata: ok\n\n")
+            self.wfile.flush()
+            while not c.shutdown_event.is_set():
+                try:
+                    readable, _, errored = select.select([self.connection], [], [self.connection], 0.5)
+                except (OSError, ValueError):
+                    break
+                if errored:
+                    break
+                if readable:
+                    try:
+                        chunk = self.connection.recv(16, socket.MSG_PEEK)
+                    except OSError:
+                        break
+                    if not chunk:
+                        break
+                    try:
+                        self.connection.recv(len(chunk))
+                    except OSError:
+                        break
+                now = time.time()
+                if now - last_ping >= 3.0:
+                    self.wfile.write(b": ping\n\n")
+                    self.wfile.flush()
+                    c.touch_heartbeat()
+                    last_ping = now
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+            pass
+        finally:
+            c.client_stream_close()
+
     def do_GET(self) -> None:
         parsed = urlparse(self.path)
         path = parsed.path
         qs = parse_qs(parsed.query)
+        self.controller.touch_heartbeat()
 
         try:
             if not path.startswith("/api/"):
@@ -84,6 +130,9 @@ class _DesktopRequestHandler(BaseHTTPRequestHandler):
                 return
 
             c = self.controller
+            if path == "/api/keepalive":
+                self._handle_keepalive()
+                return
             if path == "/api/health":
                 self._send_json({"ok": True})
             elif path == "/api/auth/status":
@@ -127,6 +176,7 @@ class _DesktopRequestHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         path = urlparse(self.path).path
+        self.controller.touch_heartbeat()
         try:
             body = self._read_json()
             c = self.controller
@@ -240,6 +290,11 @@ class _DesktopRequestHandler(BaseHTTPRequestHandler):
             self._send_json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
 
 
+class _DesktopHTTPServer(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+
 def create_server(host: str = "127.0.0.1", port: int = 0, on_shutdown: Callable | None = None):
     controller = AppController(on_shutdown=on_shutdown)
 
@@ -247,6 +302,6 @@ def create_server(host: str = "127.0.0.1", port: int = 0, on_shutdown: Callable 
         pass
 
     BoundHandler.controller = controller
-    httpd = ThreadingHTTPServer((host, port), BoundHandler)
+    httpd = _DesktopHTTPServer((host, port), BoundHandler)
     actual_port = httpd.server_address[1]
     return httpd, controller, actual_port
