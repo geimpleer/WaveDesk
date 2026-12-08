@@ -8,16 +8,16 @@ from engine.config import BASE_DIR
 
 
 def build() -> None:
-    """Bundles WaveDesk into dist/WaveDesk.exe using PyInstaller."""
-    for pkg in ("PyInstaller", "webview"):
-        try:
-            __import__(pkg)
-        except ImportError:
-            pip_name = "pyinstaller" if pkg == "PyInstaller" else "pywebview"
-            print(f"Installing {pip_name}...")
-            subprocess.check_call([sys.executable, "-m", "pip", "install", pip_name])
+    """Bundles WaveDesk into a standalone dist/WaveDesk.exe (no Python needed on target PC)."""
+    try:
+        __import__("PyInstaller")
+    except ImportError:
+        print("Installing pyinstaller...")
+        subprocess.check_call([sys.executable, "-m", "pip", "install", "pyinstaller"])
 
-    ico = os.path.join(BASE_DIR, "assets", "wavedesk.ico")
+    from create_shortcut import ensure_icon
+
+    ico = ensure_icon()
     cacert = os.path.join(BASE_DIR, "playerokapi", "cacert.pem")
     frontend = os.path.join(BASE_DIR, "frontend")
     assets = os.path.join(BASE_DIR, "assets")
@@ -27,6 +27,7 @@ def build() -> None:
         "-m",
         "PyInstaller",
         "--noconfirm",
+        "--clean",
         "--onefile",
         "--windowed",
         "--name",
@@ -35,6 +36,11 @@ def build() -> None:
         f"--add-data={frontend};frontend",
         f"--add-data={assets};assets",
         f"--add-data={cacert};playerokapi",
+        "--collect-all=curl_cffi",
+        "--collect-all=tls_requests",
+        "--collect-data=certifi",
+        "--collect-submodules=playerokapi",
+        "--hidden-import=socks",
         os.path.join(BASE_DIR, "app.py"),
     ]
     print("Running:", " ".join(cmd))

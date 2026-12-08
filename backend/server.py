@@ -9,10 +9,10 @@ from typing import Callable
 from urllib.parse import parse_qs, urlparse
 
 from backend.app_state import AppController
-from engine.config import BASE_DIR
+from engine.config import BUNDLE_DIR
 
-FRONTEND_DIR = os.path.join(BASE_DIR, "frontend")
-ICON_PATH = os.path.join(BASE_DIR, "assets", "wavedesk.ico")
+FRONTEND_DIR = os.path.join(BUNDLE_DIR, "frontend")
+ICON_PATH = os.path.join(BUNDLE_DIR, "assets", "wavedesk.ico")
 
 
 class _DesktopRequestHandler(BaseHTTPRequestHandler):

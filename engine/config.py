@@ -3,11 +3,17 @@ from __future__ import annotations
 import copy
 import json
 import os
+import sys
 import tempfile
 from dataclasses import dataclass
 from typing import Any
 
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+IS_FROZEN = getattr(sys, "frozen", False)
+_SOURCE_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# Read-only bundled resources (frontend/, assets/) live in _MEIPASS when packaged as .exe
+BUNDLE_DIR = getattr(sys, "_MEIPASS", _SOURCE_ROOT) if IS_FROZEN else _SOURCE_ROOT
+# Writable user data (bot_settings/, bot_data/, logs/, modules/, runtime/) stay next to WaveDesk.exe
+BASE_DIR = os.path.dirname(os.path.abspath(sys.executable)) if IS_FROZEN else _SOURCE_ROOT
 
 
 def resolve_path(rel_path: str) -> str:
