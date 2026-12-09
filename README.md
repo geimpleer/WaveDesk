@@ -11,12 +11,21 @@
 ![Mode](https://img.shields.io/badge/100%25%20Local-127.0.0.1-ff6161?style=flat-square)
 ![Platform](https://img.shields.io/badge/Platform-Windows-0078D6?style=flat-square)
 
+<br/>
+
+**[⬇️ Скачать готовый `WaveDesk.exe` (Windows, без Python)](https://github.com/geimpleer/WaveDesk/releases/latest)**
+
+<br/>
+
+<img src="docs/screenshots/dashboard_obsidian.png" alt="WaveDesk — Монитор продаж и автовыдачи (тема Обсидиан)" width="900" />
+
 </div>
 
 ---
 
 ## 🗺️ Навигация
 
+- [🖼️ Скриншоты интерфейса](#️-скриншоты-интерфейса)
 - [⚙️ Функциональность](#️-функциональность)
 - [✨ Уникальные возможности WaveDesk](#-уникальные-возможности-wavedesk)
 - [🎨 4 локальных стиля интерфейса](#-4-локальных-стиля-интерфейса)
@@ -25,6 +34,33 @@
 - [📚 Для разработчиков (модули и события)](#-для-разработчиков-модули-и-события)
 - [🔒 Безопасность и приватность](#-безопасность-и-приватность)
 - [🔗 Ссылки и поддержка](#-ссылки-и-поддержка)
+
+---
+
+## 🖼️ Скриншоты интерфейса
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/dashboard_obsidian.png" alt="Монитор — Обсидиан" /><br/>
+      <sub><b>Монитор и симулятор</b> · стиль «Обсидиан»</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/warehouse_emerald.png" alt="Умный склад — Изумруд" /><br/>
+      <sub><b>Умный склад и автовыдача</b> · стиль «Изумруд»</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/market_terminal.png" alt="Шпион рынка — Терминал" /><br/>
+      <sub><b>Шпион рынка и подбор цены</b> · стиль «Терминал»</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/reviews_light.png" alt="Отзывы и ROI — Светлая" /><br/>
+      <sub><b>Отзывы, прибыль и ROI</b> · стиль «Светлая»</sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
