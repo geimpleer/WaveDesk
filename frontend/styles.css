@@ -1616,6 +1616,9 @@ input[type="checkbox"]:checked::after {
 .welcome-steps .dot.active { width: 36px; background: var(--accent); }
 .welcome-steps .dot.done { background: var(--line-strong); }
 
+.welcome-slide {
+  animation: pw-slide-in 240ms var(--ease-enter) both;
+}
 .welcome-slide h2 {
   margin: var(--s-4) 0 var(--s-2);
   font-size: 21px;
@@ -1657,32 +1660,56 @@ input[type="checkbox"]:checked::after {
   flex: 1;
 }
 .flow-node .i { width: 18px; height: 18px; color: var(--ink-muted); }
-.flow-node--main { border-color: var(--accent-border); color: var(--ink); font-weight: 600; }
+.flow-node--main {
+  border-color: var(--accent-border);
+  color: var(--ink);
+  font-weight: 600;
+  animation: pw-spot-glow 2.4s ease-in-out infinite;
+}
 .flow-node--main .i { color: var(--accent); }
 .flow-line {
   position: relative;
-  flex: 0 0 36px;
-  height: 2px;
+  flex: 0 0 40px;
+  height: 3px;
   background: var(--line-strong);
   overflow: hidden;
-  border-radius: 2px;
+  border-radius: 3px;
 }
 .flow-line i {
   position: absolute;
   top: 0;
-  left: -16px;
-  width: 16px;
-  height: 2px;
+  left: -18px;
+  width: 18px;
+  height: 3px;
+  border-radius: 3px;
   background: var(--accent);
-  animation: pw-pulse 2.8s linear infinite;
+  box-shadow: 0 0 8px var(--accent);
+  animation: pw-pulse 1.8s ease-in-out infinite;
 }
-.flow-line:nth-of-type(4) i { animation-delay: 1.4s; }
+.flow-line:nth-of-type(4) i { animation-delay: 0.9s; }
 
 .check-list,
 .howto { list-style: none; margin: 0; padding: 0; width: 100%; display: flex; flex-direction: column; gap: 10px; }
-.check-list li { display: flex; align-items: center; gap: 10px; font-size: 13.5px; color: var(--ink); }
+.check-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13.5px;
+  color: var(--ink);
+  animation: pw-enter 260ms var(--ease-enter) both;
+}
+.check-list li:nth-child(2), .howto li:nth-child(2) { animation-delay: 70ms; }
+.check-list li:nth-child(3), .howto li:nth-child(3) { animation-delay: 140ms; }
 .check-list .i { color: var(--green); }
-.howto li { display: flex; align-items: flex-start; gap: 10px; font-size: 13px; color: var(--ink-secondary); line-height: 1.45; }
+.howto li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--ink-secondary);
+  line-height: 1.45;
+  animation: pw-enter 260ms var(--ease-enter) both;
+}
 .howto b {
   width: 22px;
   height: 22px;
@@ -1709,14 +1736,15 @@ input[type="checkbox"]:checked::after {
 .welcome-actions-right { display: flex; gap: var(--s-2); }
 
 /* Guided Tour Spotlight */
-.tour-layer { position: fixed; inset: 0; z-index: 950; pointer-events: auto; }
+.tour-layer { position: fixed; inset: 0; z-index: 950; pointer-events: auto; animation: pw-fade 180ms var(--ease) both; }
 .tour-spot {
   position: fixed;
   border-radius: var(--r-lg);
   border: 2px solid var(--accent);
-  box-shadow: 0 0 0 9999px var(--scrim);
+  box-shadow: 0 0 0 9999px var(--scrim), 0 0 0 4px var(--accent-soft);
   pointer-events: none;
-  transition: top 220ms var(--ease), left 220ms var(--ease), width 220ms var(--ease), height 220ms var(--ease);
+  transition: top 260ms var(--ease), left 260ms var(--ease), width 260ms var(--ease), height 260ms var(--ease), opacity 180ms var(--ease);
+  animation: pw-spot-ring 2s ease-in-out infinite;
 }
 .tour-card {
   position: fixed;
@@ -1731,7 +1759,8 @@ input[type="checkbox"]:checked::after {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  transition: top 220ms var(--ease), left 220ms var(--ease);
+  transition: top 260ms var(--ease), left 260ms var(--ease);
+  animation: pw-pop 200ms var(--ease-enter) both;
 }
 .tour-meta { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); }
 .tour-progress { flex: 1; height: 4px; background: var(--surface-3); border-radius: var(--r-pill); overflow: hidden; }
@@ -1991,11 +2020,20 @@ input[type="checkbox"]:checked::after {
 
 .quest-pulse {
   position: relative;
-  animation: pw-quest-pulse 1.3s var(--ease) 3;
+  z-index: 5;
+  animation: pw-quest-pulse 1.15s ease-in-out 4;
 }
 @keyframes pw-quest-pulse {
-  0%, 100% { box-shadow: var(--card-shadow); }
-  50% { box-shadow: 0 0 0 3px var(--accent), 0 0 24px var(--accent-soft); }
+  0%, 100% {
+    outline: 2px solid transparent;
+    outline-offset: 2px;
+    box-shadow: var(--card-shadow);
+  }
+  50% {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+    box-shadow: 0 0 0 4px var(--accent-soft), 0 0 24px var(--accent-soft);
+  }
 }
 
 /* Toasts */
@@ -2016,10 +2054,13 @@ input[type="checkbox"]:checked::after {
 
 /* Keyframes */
 @keyframes pw-enter { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes pw-slide-in { from { opacity: 0; transform: translateX(10px); } to { opacity: 1; transform: translateX(0); } }
 @keyframes pw-view { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes pw-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes pw-pop { from { opacity: 0; transform: scale(0.98) translateY(4px); } to { opacity: 1; transform: scale(1) translateY(0); } }
-@keyframes pw-pulse { 0% { transform: translateX(0); } 100% { transform: translateX(52px); } }
+@keyframes pw-pulse { 0% { transform: translateX(0); opacity: 0.4; } 50% { opacity: 1; } 100% { transform: translateX(62px); opacity: 0.4; } }
+@keyframes pw-spot-glow { 0%, 100% { box-shadow: 0 0 0 0 var(--accent-soft); } 50% { box-shadow: 0 0 0 4px var(--accent-soft), 0 0 18px var(--accent-soft); } }
+@keyframes pw-spot-ring { 0%, 100% { box-shadow: 0 0 0 9999px var(--scrim), 0 0 0 2px var(--accent-soft); } 50% { box-shadow: 0 0 0 9999px var(--scrim), 0 0 0 6px var(--accent-soft); } }
 
 /* Responsive */
 @media (max-width: 1060px) {
@@ -2033,11 +2074,4 @@ input[type="checkbox"]:checked::after {
   .main-content { padding: var(--s-4); }
   .chats-layout { grid-template-columns: 1fr; height: auto; }
   .auto-grid { grid-template-columns: 1fr; }
-}
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-  }
 }

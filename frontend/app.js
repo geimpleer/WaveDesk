@@ -1972,15 +1972,20 @@ function focusCurrentQuestTarget() {
     switchView(step.view);
   }
 
-  setTimeout(() => {
+  let tries = 0;
+  const tryPulse = () => {
     const el = document.querySelector(step.target);
-    if (!el) return;
+    if (!el) {
+      if (++tries < 10) setTimeout(tryPulse, 120);
+      return;
+    }
     el.scrollIntoView({ block: "nearest", behavior: "smooth" });
     el.classList.remove("quest-pulse");
     void el.offsetWidth;
     el.classList.add("quest-pulse");
-    setTimeout(() => el.classList.remove("quest-pulse"), 3900);
-  }, 140);
+    setTimeout(() => el.classList.remove("quest-pulse"), 4800);
+  };
+  setTimeout(tryPulse, 120);
 }
 
 function advanceQuestStep() {
@@ -2048,7 +2053,15 @@ function renderWelcomeSlide(idx) {
   const clamped = Math.max(0, Math.min(slides.length - 1, idx));
   state.welcomeSlide = clamped;
 
-  slides.forEach((s, i) => s.classList.toggle("hidden", i !== clamped));
+  slides.forEach((s, i) => {
+    const show = i === clamped;
+    s.classList.toggle("hidden", !show);
+    if (show) {
+      s.style.animation = "none";
+      void s.offsetWidth;
+      s.style.animation = "";
+    }
+  });
   document.querySelectorAll("#welcome-dots .dot").forEach((d, i) => {
     d.classList.toggle("active", i === clamped);
     d.classList.toggle("done", i < clamped);
@@ -2141,8 +2154,10 @@ function endTour(markDone = true) {
   state.tourIndex = -1;
   const layer = document.getElementById("tour-layer");
   const card = document.getElementById("tour-card");
+  const spot = document.getElementById("tour-spot");
   if (layer) layer.classList.add("hidden");
   if (card) card.classList.add("hidden");
+  if (spot) spot.style.width = "";
   if (markDone && !state.onboarding.tour_done) {
     persistOnboarding({ tour_done: true });
   }
@@ -2167,7 +2182,21 @@ function showTourStep(idx) {
   document.getElementById("tour-prev").disabled = clamped === 0;
   document.getElementById("tour-next").textContent = clamped === steps.length - 1 ? "Готово" : "Далее";
 
+  const spot = document.getElementById("tour-spot");
+  const card = document.getElementById("tour-card");
+  const wasUnpositioned = !spot.style.width;
+  if (wasUnpositioned) {
+    spot.style.transition = "none";
+    card.style.transition = "none";
+  }
+  positionTour();
+  if (wasUnpositioned) {
+    void spot.offsetWidth;
+    spot.style.transition = "";
+    card.style.transition = "";
+  }
   setTimeout(() => positionTour(), 140);
+  setTimeout(() => positionTour(), 360);
 }
 
 function positionTour() {
