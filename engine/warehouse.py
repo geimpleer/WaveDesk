@@ -422,6 +422,31 @@ class WarehouseManager:
                 "record": record,
             }
 
+    def rollback_allocation(self, record: dict | None) -> bool:
+        """Restores items from a previously allocated record back onto its shelf."""
+        if not isinstance(record, dict):
+            return False
+        rec_id = record.get("id")
+        shelf_id = record.get("shelf_id")
+        if not rec_id or not shelf_id:
+            return False
+        with self._lock:
+            wh = self._load()
+            issued = wh.get("issued") or []
+            idx = next((i for i, r in enumerate(issued) if r.get("id") == rec_id), None)
+            if idx is None:
+                return False
+            sh = next((s for s in (wh.get("shelves") or []) if s.get("id") == shelf_id), None)
+            if sh is None:
+                return False
+            issued.pop(idx)
+            restored_lines = [
+                line for line in str(record.get("payload") or "").splitlines() if line.strip()
+            ]
+            sh["items"] = restored_lines + list(sh.get("items") or [])
+            self._save(wh)
+            return True
+
     def export_issued_csv(self) -> str:
         import csv
         import io

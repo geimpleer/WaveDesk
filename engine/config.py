@@ -5,8 +5,12 @@ import json
 import os
 import sys
 import tempfile
+import threading
+import time
 from dataclasses import dataclass
 from typing import Any
+
+_JSON_IO_LOCK = threading.RLock()
 
 IS_FROZEN = getattr(sys, "frozen", False)
 _SOURCE_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -73,12 +77,37 @@ CONFIG = SettingsFile(
                 "usdt_address": "",
             },
         },
+        "marketplaces": {
+            "active": "playerok",
+            "funpay": {
+                "golden_key": "",
+                "user_agent": "",
+                "proxy": "",
+                "requests_timeout": 20,
+                "auto_raise_lots": False,
+                "auto_deliver": True,
+            },
+            "ggsel": {
+                "seller_id": "",
+                "api_key": "",
+                "proxy": "",
+                "requests_timeout": 20,
+                "auto_deliver": True,
+            },
+        },
+        "network": {
+            "lan_enabled": False,
+            "port": 18420,
+            "require_pin": True,
+            "pin": "",
+        },
         "ui": {
             "auto_login_saved": False,
             "sound_alerts": True,
             "max_log_lines": 200,
             "refresh_rate": 1.0,
             "theme": "obsidian",
+            "perf_mode": "auto",
             "onboarding_welcome_done": False,
             "onboarding_tour_done": False,
             "completed_quests": [],
@@ -279,22 +308,35 @@ def restore_config(config: dict, default: dict) -> dict:
     return _merge(restored, default)
 
 
+def _is_retryable_io_error(exc: OSError) -> bool:
+    return isinstance(exc, PermissionError) or getattr(exc, "winerror", None) in (5, 32)
+
+
 def _atomic_write_json(abs_path: str, payload: list | dict) -> None:
     folder = os.path.dirname(abs_path)
-    os.makedirs(folder, exist_ok=True)
-    fd, tmp_path = tempfile.mkstemp(dir=folder, suffix=".tmp", prefix=".pw_")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(payload, f, indent=4, ensure_ascii=False)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp_path, abs_path)
-    finally:
-        if os.path.exists(tmp_path):
-            try:
-                os.remove(tmp_path)
-            except OSError:
-                pass
+    with _JSON_IO_LOCK:
+        os.makedirs(folder, exist_ok=True)
+        fd, tmp_path = tempfile.mkstemp(dir=folder, suffix=".tmp", prefix=".pw_")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(payload, f, indent=4, ensure_ascii=False)
+                f.flush()
+                os.fsync(f.fileno())
+            for attempt in range(20):
+                try:
+                    os.replace(tmp_path, abs_path)
+                    break
+                except OSError as exc:
+                    if _is_retryable_io_error(exc) and attempt < 19:
+                        time.sleep(min(0.015 * (attempt + 1), 0.1))
+                        continue
+                    raise
+        finally:
+            if os.path.exists(tmp_path):
+                try:
+                    os.remove(tmp_path)
+                except OSError:
+                    pass
 
 
 def _read_or_create_json(
@@ -304,18 +346,28 @@ def _read_or_create_json(
 ) -> list | dict:
     abs_path = resolve_path(path)
     folder = os.path.dirname(abs_path)
-    os.makedirs(folder, exist_ok=True)
-    try:
-        with open(abs_path, "r", encoding="utf-8") as f:
-            loaded = json.load(f)
-        if isinstance(default, dict) and need_restore and not validate_config(loaded, default):
-            loaded = restore_config(loaded, default)
-            _atomic_write_json(abs_path, loaded)
-        return loaded
-    except Exception:
-        data_copy = copy.deepcopy(default)
-        _atomic_write_json(abs_path, data_copy)
-        return data_copy
+    with _JSON_IO_LOCK:
+        os.makedirs(folder, exist_ok=True)
+        try:
+            loaded = None
+            for attempt in range(20):
+                try:
+                    with open(abs_path, "r", encoding="utf-8") as f:
+                        loaded = json.load(f)
+                    break
+                except OSError as exc:
+                    if _is_retryable_io_error(exc) and attempt < 19:
+                        time.sleep(min(0.015 * (attempt + 1), 0.1))
+                        continue
+                    raise
+            if isinstance(default, dict) and need_restore and not validate_config(loaded, default):
+                loaded = restore_config(loaded, default)
+                _atomic_write_json(abs_path, loaded)
+            return loaded
+        except (FileNotFoundError, json.JSONDecodeError):
+            data_copy = copy.deepcopy(default)
+            _atomic_write_json(abs_path, data_copy)
+            return data_copy
 
 
 class Settings:

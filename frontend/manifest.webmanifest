@@ -1,0 +1,19 @@
+{
+  "name": "WaveDesk — Локальный помощник продавца",
+  "short_name": "WaveDesk",
+  "description": "Локальное open-source приложение для учёта склада, быстрых ответов, сравнения цен и аналитики чистой прибыли.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#07080a",
+  "theme_color": "#07080a",
+  "icons": [
+    {
+      "src": "/icon.png",
+      "sizes": "256x256",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

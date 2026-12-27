@@ -14,6 +14,11 @@ from typing import Any
 import pytz
 
 from engine.config import DATA, Data, Settings, resolve_path
+from engine.utils import (
+    read_cached_orders,
+    update_cached_order_fields,
+    upsert_cached_order,
+)
 from engine.handlers import (
     add_bot_event_handler,
     add_playerok_event_handler,
@@ -43,7 +48,7 @@ class LogEntry:
 class PlayerokBotEngine:
     """Core local automation engine for WaveDesk."""
 
-    def __init__(self, account: Any, is_demo: bool = False):
+    def __init__(self, account: Any, is_demo: bool = False, warehouse: WarehouseManager | None = None):
         self.account = account
         self.playerok_account = account
         self.is_demo = is_demo
@@ -59,7 +64,7 @@ class PlayerokBotEngine:
         self._pl_handlers: dict = {}
 
         self.logs: deque[LogEntry] = deque(maxlen=400)
-        self.warehouse = WarehouseManager()
+        self.warehouse = warehouse if warehouse is not None else WarehouseManager()
         self.metrics = {
             "messages_in": 0,
             "messages_out": 0,
@@ -74,7 +79,7 @@ class PlayerokBotEngine:
         self.reload_configs()
         self.initialized_users: list[str] = Data.get("initialized_users") or []
         self.saved_items: list[dict] = Data.get("saved_items") or []
-        self.cached_orders: dict = Data.get("cached_orders") or {}
+        self.cached_orders: dict = read_cached_orders()
 
     def _is_blacklisted(self, username: str) -> bool:
         extras = self.config.get("extras") or {}
@@ -517,8 +522,9 @@ class PlayerokBotEngine:
         raw_p = getattr(deal.item, "raw_price", None)
         net_price = float(raw_p) if raw_p is not None else round(price / float(getattr(deal.item, "fee_multiplier", None) or 1.06), 2)
 
-        self.cached_orders[deal.id] = {
+        order_entry = {
             "id": deal.id,
+            "platform": "playerok",
             "price": price,
             "net_price": net_price,
             "cost": 0.0,
@@ -527,7 +533,7 @@ class PlayerokBotEngine:
             "item_id": deal.item.id if deal.item else "",
             "item_name": item_name,
         }
-        Data.set("cached_orders", self.cached_orders)
+        self.cached_orders = upsert_cached_order(deal.id, order_entry)
         self.add_log("DEAL", f"💰 Новая сделка: {buyer} купил «{item_name}» за {price}₽")
 
         if self.paused:
@@ -567,8 +573,8 @@ class PlayerokBotEngine:
         wh_res = self.warehouse.allocate_for_order(item_name, buyer, deal.id)
         if wh_res is not None:
             if wh_res["fulfilled"]:
-                self.cached_orders[deal.id]["cost"] = float(wh_res.get("cost") or 0.0)
-                Data.set("cached_orders", self.cached_orders)
+                update_cached_order_fields(deal.id, {"cost": float(wh_res.get("cost") or 0.0)})
+                self.cached_orders = read_cached_orders()
                 if self.send_message(chat.id, wh_res["formatted_message"]):
                     self.metrics["auto_deliveries"] += 1
                     self.add_log(
@@ -734,9 +740,9 @@ class PlayerokBotEngine:
     async def on_deal_status_changed(self, event) -> None:
         if not event.deal or (event.deal.user and event.deal.user.id == self.account.id):
             return
-        if event.deal.status and event.deal.id in self.cached_orders:
-            self.cached_orders[event.deal.id]["status"] = event.deal.status.name
-            Data.set("cached_orders", self.cached_orders)
+        if event.deal.status:
+            update_cached_order_fields(event.deal.id, {"status": event.deal.status.name})
+            self.cached_orders = read_cached_orders()
         self.add_log("DEAL", f"🔄 Сделка {event.deal.id}: статус -> {event.deal.status.name if event.deal.status else '?'}")
 
     def start(self) -> None:

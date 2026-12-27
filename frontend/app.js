@@ -17,6 +17,23 @@ const state = {
   lastDashDeals: null,
   isDemo: false,
   theme: "obsidian",
+  perfMode: "auto",
+  effectivePerf: "full",
+  bootDone: false,
+  lanLocked: false,
+  networkInfo: null,
+  activePlatform: "playerok",
+  loginPlatform: "playerok",
+  mpModalTab: "playerok",
+  marketplaces: {
+    playerok: { id: "playerok", name: "Playerok", mode: "off", connected: false, paused: false, capabilities: { bump: true, restore: true, withdraw: true, chat_images: true, market_check: true } },
+    funpay: { id: "funpay", name: "Funpay", mode: "off", connected: false, paused: false, capabilities: { bump: true, restore: true, withdraw: false, chat_images: false, market_check: true } },
+    ggsel: { id: "ggsel", name: "GGSEL", mode: "off", connected: false, paused: false, capabilities: { bump: false, restore: true, withdraw: false, chat_images: false, market_check: true } },
+  },
+  prevKpis: {},
+  lastLogsSig: "",
+  lastAccSig: "",
+  lastSparkSig: "",
   sparkHistory: [0, 0, 0, 0, 0, 0, 0, 0],
   onboarding: { welcome_done: true, tour_done: true, completed_quests: [], quests_hidden: false },
   activeQuestId: null,
@@ -24,6 +41,12 @@ const state = {
   activeQuestFinished: false,
   welcomeSlide: 0,
   tourIndex: -1,
+};
+
+const PLATFORM_NAMES = {
+  playerok: "Playerok",
+  funpay: "Funpay",
+  ggsel: "GGSEL",
 };
 
 const PRACTICE_QUESTS = [
@@ -227,6 +250,47 @@ const VIEW_TITLES = {
   profile: "Профиль и система",
 };
 
+function resolveEffectivePerf(mode) {
+  if (mode === "lite" || mode === "full") return mode;
+  try {
+    const lowCores = typeof navigator.hardwareConcurrency === "number" && navigator.hardwareConcurrency <= 2;
+    const lowMem = typeof navigator.deviceMemory === "number" && navigator.deviceMemory <= 2;
+    const reduced = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    return lowCores || lowMem || reduced ? "lite" : "full";
+  } catch (e) {
+    return "full";
+  }
+}
+
+function applyPerfMode(mode, persist = false) {
+  const m = mode === "lite" || mode === "full" || mode === "auto" ? mode : "auto";
+  const eff = resolveEffectivePerf(m);
+  state.perfMode = m;
+  state.effectivePerf = eff;
+  document.documentElement.dataset.perf = eff;
+  try {
+    localStorage.setItem("pw_perf_mode", m);
+  } catch (e) {}
+  document.querySelectorAll("[data-set-perf]").forEach((b) => {
+    b.classList.toggle("active", b.dataset.setPerf === m);
+  });
+  const hint = document.getElementById("perf-mode-hint");
+  if (hint) {
+    if (m === "auto") {
+      hint.textContent = eff === "lite"
+        ? "Авто: выбран лёгкий режим (слабое устройство или reduced motion)"
+        : "Авто: включены плавные анимации и эффекты стекла";
+    } else if (m === "lite") {
+      hint.textContent = "Лёгкий режим: blur, фоновый шум и бесконечные анимации отключены";
+    } else {
+      hint.textContent = "Полный режим: все визуальные эффекты и переходы активны";
+    }
+  }
+  if (persist) {
+    api("/api/ui/perf", { method: "POST", body: JSON.stringify({ perf_mode: m }) }).catch(() => {});
+  }
+}
+
 function applyTheme(theme, persist = false) {
   const mapped = THEME_ALIASES[theme] || theme;
   const key = THEME_META[mapped] ? mapped : "obsidian";
@@ -245,12 +309,43 @@ function applyTheme(theme, persist = false) {
   }
 }
 
+function handleLanAuthRequired() {
+  state.lanLocked = true;
+  stopKeepalive();
+  if (state.pollTimer) {
+    clearInterval(state.pollTimer);
+    state.pollTimer = null;
+  }
+  const backdrop = document.getElementById("lan-pin-backdrop");
+  if (backdrop && backdrop.classList.contains("hidden")) {
+    backdrop.classList.remove("hidden");
+    const errEl = document.getElementById("lan-pin-error");
+    if (errEl) errEl.classList.add("hidden");
+    const inp = document.getElementById("lan-pin-input");
+    if (inp) {
+      inp.value = "";
+      setTimeout(() => inp.focus(), 60);
+    }
+  }
+}
+
 async function api(path, options = {}) {
   const res = await fetch(path, {
     headers: { "Content-Type": "application/json" },
     ...options,
   });
-  const data = await res.json();
+  let data = {};
+  try {
+    data = await res.json();
+  } catch (e) {
+    data = {};
+  }
+  if (res.status === 401 && data.lan_auth_required === true) {
+    handleLanAuthRequired();
+    const err = new Error(data.error || "Требуется PIN-код");
+    err.lanAuthRequired = true;
+    throw err;
+  }
   if (!res.ok || data.error) {
     throw new Error(data.error || `HTTP ${res.status}`);
   }
@@ -259,11 +354,48 @@ async function api(path, options = {}) {
 
 function toast(msg, isError = false) {
   const box = document.getElementById("toast-container");
+  if (!box) return;
   const el = document.createElement("div");
   el.className = `toast ${isError ? "err" : ""}`;
   el.textContent = msg;
   box.appendChild(el);
-  setTimeout(() => el.remove(), 3800);
+  setTimeout(() => {
+    el.classList.add("is-leaving");
+    setTimeout(() => el.remove(), 200);
+  }, 3600);
+}
+
+async function withLoading(btnOrSel, fn) {
+  const btn = typeof btnOrSel === "string" ? document.querySelector(btnOrSel) : btnOrSel;
+  if (btn) {
+    btn.classList.add("is-loading");
+    btn.disabled = true;
+  }
+  try {
+    return await fn();
+  } finally {
+    if (btn) {
+      btn.classList.remove("is-loading");
+      btn.disabled = false;
+    }
+  }
+}
+
+function flashKpi(id, nextVal) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const strVal = String(nextVal);
+  const prev = state.prevKpis[id];
+  el.textContent = strVal;
+  if (prev !== undefined && prev !== strVal && state.effectivePerf !== "lite") {
+    const card = el.closest(".kpi-card");
+    if (card) {
+      card.classList.remove("kpi-flash");
+      void card.offsetWidth;
+      card.classList.add("kpi-flash");
+    }
+  }
+  state.prevKpis[id] = strVal;
 }
 
 function playAlertChime() {
@@ -291,7 +423,9 @@ function escapeHtml(s) {
   return String(s ?? "")
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;");
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
 }
 
 function icon(name) {
@@ -310,11 +444,274 @@ function closeModal() {
   document.getElementById("modal-body").innerHTML = "";
 }
 
+function getActiveCapabilities() {
+  return state.marketplaces[state.activePlatform]?.capabilities || {
+    bump: state.activePlatform !== "ggsel",
+    restore: true,
+    withdraw: state.activePlatform === "playerok",
+    chat_images: state.activePlatform === "playerok",
+    market_check: true,
+  };
+}
+
+function updateMarketplacesState(list, activePlatform) {
+  if (Array.isArray(list)) {
+    list.forEach((m) => {
+      if (m && m.id) {
+        state.marketplaces[m.id] = { ...(state.marketplaces[m.id] || {}), ...m };
+      }
+    });
+  }
+  if (activePlatform && PLATFORM_NAMES[activePlatform]) {
+    state.activePlatform = activePlatform;
+  }
+  syncMarketplaceUI();
+}
+
+function syncMarketplaceUI() {
+  const active = state.activePlatform || "playerok";
+  const caps = getActiveCapabilities();
+
+  // Shell switchers (Topbar + Mobile Drawer)
+  document.querySelectorAll("#mp-switcher-top .mp-pill, #sidebar-drawer .mp-pill").forEach((b) => {
+    b.classList.toggle("active", b.dataset.mp === active);
+  });
+  // Login switcher
+  document.querySelectorAll(".mp-switcher--login .mp-pill").forEach((b) => {
+    b.classList.toggle("active", b.dataset.mp === state.loginPlatform);
+  });
+
+  // Status dots across the page
+  document.querySelectorAll("[data-mp-dot]").forEach((dot) => {
+    const p = dot.dataset.mpDot;
+    const info = state.marketplaces[p];
+    const mode = info?.connected ? (info.mode === "live" ? "live" : "demo") : "off";
+    dot.className = `mp-dot mp-dot--${mode}`;
+  });
+
+  // Mobile compact pill
+  const mLabel = document.getElementById("mobile-mp-label");
+  const mDot = document.getElementById("mobile-mp-dot");
+  if (mLabel) mLabel.textContent = PLATFORM_NAMES[active] || active;
+  if (mDot) {
+    const info = state.marketplaces[active];
+    const mode = info?.connected ? (info.mode === "live" ? "live" : "demo") : "off";
+    mDot.className = `mp-dot mp-dot--${mode}`;
+  }
+
+  // Login screen fields
+  ["playerok", "funpay", "ggsel"].forEach((p) => {
+    const blk = document.getElementById(`login-fields-${p}`);
+    if (blk) blk.classList.toggle("hidden", state.loginPlatform !== p);
+  });
+  const divLbl = document.getElementById("login-divider-label");
+  if (divLbl) divLbl.textContent = `или свой аккаунт ${PLATFORM_NAMES[state.loginPlatform] || ""}`;
+
+  // Capability hints on active shell actions
+  const bumpBtn = document.getElementById("btn-bump-now");
+  if (bumpBtn) {
+    bumpBtn.disabled = caps.bump === false;
+    bumpBtn.title = caps.bump === false ? `${PLATFORM_NAMES[active]} не поддерживает ручное поднятие лотов` : "";
+  }
+  const restoreBtn = document.getElementById("btn-restore-now");
+  if (restoreBtn) {
+    restoreBtn.disabled = caps.restore === false;
+    restoreBtn.title = caps.restore === false ? "Не поддерживается для этой площадки" : "";
+  }
+  const wdBtn = document.getElementById("btn-withdraw-now");
+  if (wdBtn) {
+    wdBtn.disabled = caps.withdraw === false;
+    wdBtn.title = caps.withdraw === false ? `Вывод средств на ${PLATFORM_NAMES[active]} выполняется в кабинете площадки` : "";
+  }
+  const chatFileLbl = document.getElementById("chat-file-input")?.closest("label");
+  if (chatFileLbl) {
+    const noImg = caps.chat_images === false;
+    chatFileLbl.style.opacity = noImg ? "0.45" : "";
+    chatFileLbl.title = noImg ? `Отправка изображений не поддерживается в API ${PLATFORM_NAMES[active]}` : "Прикрепить изображение";
+  }
+
+  renderMpModalStatus();
+}
+
+function updateNetworkBanner(net) {
+  if (!net) return;
+  state.networkInfo = net;
+  const active = Boolean(net.lan_active);
+  const banner = document.getElementById("lan-active-banner");
+  if (banner) banner.classList.toggle("hidden", !active);
+  const lanDot = document.getElementById("desktop-lan-dot");
+  if (lanDot) lanDot.classList.toggle("hidden", !active);
+  const desktopQrBtn = document.getElementById("btn-desktop-qr");
+  if (desktopQrBtn) desktopQrBtn.classList.toggle("is-lan-on", active);
+  const modalRow = document.getElementById("lan-modal-shutdown-row");
+  if (modalRow) modalRow.classList.toggle("hidden", !active);
+  const profSum = document.getElementById("profile-lan-summary");
+  if (profSum) {
+    profSum.textContent = active
+      ? `Доступ по Wi-Fi включён (порт ${net.port || "—"})`
+      : "Локальный режим (127.0.0.1)";
+  }
+}
+
+async function selectPlatform(platform) {
+  if (!PLATFORM_NAMES[platform]) return;
+  try {
+    const r = await api("/api/marketplaces/select", {
+      method: "POST",
+      body: JSON.stringify({ platform }),
+    });
+    updateMarketplacesState(r.marketplaces, r.active_platform || platform);
+    state.activeChatId = null;
+    state.lastAlertsCount = null;
+    state.lastAccSig = "";
+    state.lastLogsSig = "";
+    document.getElementById("view-chats")?.classList.remove("chat-open");
+    await loadDashboard(true);
+    if (state.view === "warehouse") loadWarehouse();
+    if (state.view === "chats") loadChats();
+    if (state.view === "deals") loadDeals();
+    if (state.view === "items") loadItems();
+    if (state.view === "reviews") loadReviewsAndStats();
+    if (state.view === "automation") loadAutomation();
+    if (state.view === "profile") loadProfileAndModules();
+    toast(`Площадка: ${PLATFORM_NAMES[platform]}`);
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+function openMpModal(tab = null) {
+  state.mpModalTab = tab || state.activePlatform || "playerok";
+  renderMpModalStatus();
+  document.getElementById("mp-connect-backdrop").classList.remove("hidden");
+}
+
+function closeMpModal() {
+  document.getElementById("mp-connect-backdrop").classList.add("hidden");
+}
+
+function renderMpModalStatus() {
+  const tab = state.mpModalTab || "playerok";
+  document.querySelectorAll("#mp-modal-tabs .mp-tab").forEach((b) => {
+    b.classList.toggle("active", b.dataset.mpTab === tab);
+  });
+  ["playerok", "funpay", "ggsel"].forEach((p) => {
+    const el = document.getElementById(`mp-fields-${p}`);
+    if (el) el.classList.toggle("hidden", p !== tab);
+  });
+  const info = state.marketplaces[tab] || {};
+  const titleEl = document.getElementById("mp-tab-status-title");
+  const subEl = document.getElementById("mp-tab-status-sub");
+  const discBtn = document.getElementById("btn-mp-disconnect");
+  if (titleEl) titleEl.textContent = PLATFORM_NAMES[tab] || tab;
+  if (subEl) {
+    if (info.connected) {
+      const uname = info.account?.username ? `@${info.account.username} · ` : "";
+      subEl.textContent = `${uname}${info.mode === "live" ? "Live-аккаунт" : "Демо-песочница"}`;
+    } else {
+      subEl.textContent = info.error ? `Ошибка: ${info.error}` : "Не подключено";
+    }
+  }
+  if (discBtn) discBtn.classList.toggle("hidden", !info.connected);
+}
+
+async function loadNetworkInfo() {
+  try {
+    const info = await api("/api/network/info");
+    updateNetworkBanner(info);
+    const togEn = document.getElementById("lan-toggle-enabled");
+    const togPin = document.getElementById("lan-toggle-pin");
+    const pinDisp = document.getElementById("lan-pin-display");
+    const qrBox = document.getElementById("lan-qr-svg");
+    const qrCap = document.getElementById("lan-qr-caption");
+    const urlsList = document.getElementById("lan-urls-list");
+
+    if (togEn) togEn.checked = Boolean(info.lan_enabled);
+    if (togPin) togPin.checked = Boolean(info.require_pin ?? true);
+    if (pinDisp) pinDisp.textContent = info.pin || "------";
+    if (qrBox) {
+      qrBox.innerHTML = info.qr_svg || `<span class="muted-sm">QR недоступен</span>`;
+    }
+    if (qrCap) {
+      qrCap.textContent = info.lan_active
+        ? "Наведите камеру телефона для быстрого входа"
+        : "Включите доступ по Wi-Fi выше, чтобы открыть с телефона";
+    }
+    if (urlsList) {
+      const urls = Array.isArray(info.urls) ? info.urls : [];
+      if (!urls.length) {
+        urlsList.innerHTML = `<div class="muted-sm">Сейчас активен только локальный адрес 127.0.0.1</div>`;
+      } else {
+        urlsList.innerHTML = urls
+          .map(
+            (u) => `<div class="ad-rule"><span class="mono-sm" style="word-break:break-all">${escapeHtml(u)}</span><button type="button" class="btn btn-secondary btn-xs" data-copy-url="${escapeHtml(u)}">${icon("copy")}</button></div>`
+          )
+          .join("");
+      }
+    }
+  } catch (e) {
+    if (!e.lanAuthRequired) toast(e.message, true);
+  }
+}
+
+function openQrModal() {
+  document.getElementById("lan-qr-backdrop").classList.remove("hidden");
+  loadNetworkInfo();
+}
+
+function closeQrModal() {
+  document.getElementById("lan-qr-backdrop").classList.add("hidden");
+}
+
+window.copyText = async (txt, msg = "Скопировано") => {
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(txt);
+    } else {
+      const ta = document.createElement("textarea");
+      ta.value = txt;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      ta.remove();
+    }
+    toast(msg);
+  } catch (e) {
+    toast("Не удалось скопировать", true);
+  }
+};
+
+function openDrawer() {
+  document.getElementById("sidebar-drawer")?.classList.add("drawer-open");
+  document.getElementById("sidebar-backdrop")?.classList.remove("hidden");
+}
+
+function closeDrawer() {
+  document.getElementById("sidebar-drawer")?.classList.remove("drawer-open");
+  document.getElementById("sidebar-backdrop")?.classList.add("hidden");
+}
+
 async function initAuthScreen() {
-  const auth = await api("/api/auth/status");
+  let auth;
+  try {
+    auth = await api("/api/auth/status");
+  } catch (e) {
+    if (!e.lanAuthRequired) toast(e.message, true);
+    return;
+  }
+  state.lanLocked = false;
   document.getElementById("app-version").textContent = `Desktop v${auth.version}`;
   if (auth.theme) {
     applyTheme(auth.theme, false);
+  }
+  if (auth.perf_mode) {
+    applyPerfMode(auth.perf_mode, false);
+  }
+  if (auth.marketplaces || auth.active_platform) {
+    updateMarketplacesState(auth.marketplaces, auth.active_platform);
+  }
+  if (auth.network) {
+    updateNetworkBanner(auth.network);
   }
   if (auth.onboarding) {
     state.onboarding = {
@@ -334,6 +731,7 @@ async function initAuthScreen() {
   endTour(false);
   document.getElementById("login-screen").classList.remove("hidden");
   document.getElementById("app-shell").classList.add("hidden");
+  syncMarketplaceUI();
 
   const savedBox = document.getElementById("saved-login-box");
   if (auth.has_saved_cookie) {
@@ -377,20 +775,34 @@ async function initAuthScreen() {
   }
 }
 
+function schedulePoll() {
+  if (state.pollTimer) {
+    clearInterval(state.pollTimer);
+    state.pollTimer = null;
+  }
+  if (state.lanLocked || document.getElementById("app-shell").classList.contains("hidden")) return;
+  const intervalMs = document.visibilityState === "hidden" ? 10000 : 1800;
+  state.pollTimer = setInterval(() => {
+    if (state.lanLocked) return;
+    api("/api/heartbeat", { method: "POST", body: "{}" }).catch(() => {});
+    loadDashboard(state.view === "dashboard");
+  }, intervalMs);
+}
+
 function enterShell(acc) {
   state.lastAlertsCount = null;
   state.lastDashDeals = null;
+  state.lastLogsSig = "";
+  state.lastAccSig = "";
+  state.prevKpis = {};
   closeWelcome(false);
   document.getElementById("login-screen").classList.add("hidden");
   document.getElementById("app-shell").classList.remove("hidden");
   updateAccountHeader(acc);
+  syncMarketplaceUI();
   renderQuestsPill();
   switchView("dashboard");
-  if (state.pollTimer) clearInterval(state.pollTimer);
-  state.pollTimer = setInterval(() => {
-    api("/api/heartbeat", { method: "POST", body: "{}" }).catch(() => {});
-    loadDashboard(state.view === "dashboard");
-  }, 1500);
+  schedulePoll();
 
   if (!state.onboarding.tour_done) {
     setTimeout(() => startTour(0), 280);
@@ -399,10 +811,15 @@ function enterShell(acc) {
 
 function updateAccountHeader(acc) {
   if (!acc) return;
+  const sig = `${acc.username}|${acc.is_demo}|${acc.paused}|${acc.platform}|${Math.round(acc.balance?.value || 0)}|${Math.round(acc.balance?.available || 0)}|${Math.round(acc.balance?.pending || 0)}`;
+  if (state.lastAccSig === sig) return;
+  state.lastAccSig = sig;
+
   state.isDemo = Boolean(acc.is_demo);
   document.getElementById("acc-username").textContent = `@${acc.username}`;
   const badge = document.getElementById("acc-badge");
-  badge.textContent = acc.is_demo ? "Демо" : "Аккаунт";
+  const modeLabel = acc.is_demo ? "Демо" : "Live";
+  badge.textContent = modeLabel;
   badge.className = `badge ${acc.is_demo ? "badge-demo" : "badge-ok"}`;
 
   document.getElementById("acc-balance").textContent = `${Math.round(acc.balance.value)} ₽`;
@@ -418,16 +835,30 @@ function updateAccountHeader(acc) {
     ? `${icon("play")}Возобновить`
     : `${icon("pause")}Пауза автоматизации`;
   const pill = document.getElementById("engine-state-pill");
-  pill.textContent = acc.paused ? "На паузе" : "Активен";
-  pill.className = `badge ${acc.paused ? "badge-warn" : "badge-ok"}`;
+  if (pill) {
+    const pillText = document.getElementById("engine-state-text");
+    const label = acc.paused ? "На паузе" : "Активен";
+    if (pillText) {
+      pillText.textContent = label;
+    } else {
+      pill.textContent = label;
+    }
+    pill.className = `status-chip ${acc.paused ? "status-chip--warn" : "status-chip--ok"} desktop-only-inline`;
+  }
   document.getElementById("demo-sim-bar").classList.toggle("hidden", !acc.is_demo);
 }
 
 function switchView(view) {
   state.view = view;
+  closeDrawer();
   const topTitle = document.getElementById("topbar-title");
   if (topTitle) topTitle.textContent = VIEW_TITLES[view] || "WaveDesk";
   document.querySelectorAll(".nav-item").forEach((b) => b.classList.toggle("active", b.dataset.view === view));
+  document.querySelectorAll(".mb-nav-item[data-view]").forEach((b) => b.classList.toggle("active", b.dataset.view === view));
+  const moreBtn = document.getElementById("btn-mb-more");
+  if (moreBtn) {
+    moreBtn.classList.toggle("active", ["items", "reviews", "automation", "profile"].includes(view));
+  }
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === `view-${view}`));
   if (view === "dashboard") loadDashboard(true);
   if (view === "warehouse") loadWarehouse();
@@ -451,8 +882,15 @@ window.simEvent = async (kind) => {
 };
 
 async function loadDashboard(renderLogs = true) {
+  if (state.lanLocked) return;
   try {
     const d = await api("/api/dashboard");
+    if (d.marketplaces || d.active_platform) {
+      updateMarketplacesState(d.marketplaces, d.active_platform);
+    }
+    if (d.network) {
+      updateNetworkBanner(d.network);
+    }
     updateAccountHeader(d.account);
     state.soundAlerts = Boolean(d.ui?.sound_alerts ?? true);
 
@@ -470,7 +908,8 @@ async function loadDashboard(renderLogs = true) {
 
     const errBanner = document.getElementById("listener-error-banner");
     if (d.listener_error) {
-      errBanner.innerHTML = `${icon("alert")}<span>Проблема подключения к Playerok: ${escapeHtml(d.listener_error)}</span>`;
+      const pName = PLATFORM_NAMES[state.activePlatform] || "площадке";
+      errBanner.innerHTML = `${icon("alert")}<span>Проблема подключения (${escapeHtml(pName)}): ${escapeHtml(d.listener_error)}</span>`;
       errBanner.classList.remove("hidden");
     } else {
       errBanner.classList.add("hidden");
@@ -478,10 +917,10 @@ async function loadDashboard(renderLogs = true) {
 
     if (!renderLogs) return;
 
-    document.getElementById("kpi-msg-in").textContent = d.metrics.messages_in;
-    document.getElementById("kpi-deals").textContent = d.metrics.deals_new;
-    document.getElementById("kpi-ad").textContent = d.metrics.auto_deliveries;
-    document.getElementById("kpi-wh").textContent = `${whSum.total_stock} / ${whSum.total_issued}`;
+    flashKpi("kpi-msg-in", d.metrics.messages_in);
+    flashKpi("kpi-deals", d.metrics.deals_new);
+    flashKpi("kpi-ad", d.metrics.auto_deliveries);
+    flashKpi("kpi-wh", `${whSum.total_stock} / ${whSum.total_issued}`);
     if ((d.metrics.deals_new || 0) > 0 || (d.metrics.auto_deliveries || 0) > 0) {
       emitQuestEvent("sim:deal");
     }
@@ -513,13 +952,18 @@ async function loadDashboard(renderLogs = true) {
         .catch(() => {});
     }
 
-    const box = document.getElementById("logs-list");
-    box.innerHTML = d.logs
-      .map(
-        (l) =>
-          `<div class="log-row"><span class="log-time">${escapeHtml(l.time)}</span><span class="log-lvl lvl-${escapeHtml(l.level)}">${escapeHtml(l.level)}</span><span>${escapeHtml(l.message)}</span></div>`
-      )
-      .join("");
+    const logs = Array.isArray(d.logs) ? d.logs : [];
+    const logsSig = `${logs.length}|${logs[0]?.time || ""}|${logs[0]?.message || ""}|${logs[logs.length - 1]?.time || ""}`;
+    if (state.lastLogsSig !== logsSig) {
+      state.lastLogsSig = logsSig;
+      const box = document.getElementById("logs-list");
+      box.innerHTML = logs
+        .map(
+          (l) =>
+            `<div class="log-row"><span class="log-time">${escapeHtml(l.time)}</span><span class="log-lvl lvl-${escapeHtml(l.level)}">${escapeHtml(l.level)}</span><span>${escapeHtml(l.message)}</span></div>`
+        )
+        .join("");
+    }
   } catch (e) {}
 }
 
@@ -554,7 +998,7 @@ async function loadWarehouse() {
             .slice(0, 6)
             .map(
               (val, idx) =>
-                `<div class="stock-item-row"><span>${escapeHtml(val.slice(0, 48))}</span><button class="btn btn-ghost btn-xs" aria-label="Удалить строку" onclick="delWhItem('${escapeHtml(sh.id)}',${idx})">${icon("x")}</button></div>`
+                `<div class="stock-item-row"><span>${escapeHtml(val.slice(0, 48))}</span><button type="button" class="btn btn-ghost btn-xs" aria-label="Удалить строку" data-wh-del-shelf="${escapeHtml(sh.id)}" data-wh-del-idx="${idx}">${icon("x")}</button></div>`
             )
             .join("")
         : `<div class="muted-sm">Полка пуста</div>`;
@@ -570,9 +1014,9 @@ async function loadWarehouse() {
         </div>
         <div class="form-stack">${previewHtml}</div>
         <div class="header-actions">
-          <button class="btn btn-secondary btn-xs" onclick="openShelfModalById('${escapeHtml(sh.id)}')">${icon("pencil")}Цена и шаблон</button>
-          <button class="btn btn-ghost btn-xs" onclick="clearShelf('${escapeHtml(sh.id)}')">${icon("eraser")}Очистить</button>
-          <button class="btn btn-danger-ghost btn-xs" onclick="delShelf('${escapeHtml(sh.id)}')">${icon("trash")}Удалить</button>
+          <button type="button" class="btn btn-secondary btn-xs" data-shelf-edit="${escapeHtml(sh.id)}">${icon("pencil")}Цена и шаблон</button>
+          <button type="button" class="btn btn-ghost btn-xs" data-shelf-clear="${escapeHtml(sh.id)}">${icon("eraser")}Очистить</button>
+          <button type="button" class="btn btn-danger-ghost btn-xs" data-shelf-del="${escapeHtml(sh.id)}">${icon("trash")}Удалить</button>
         </div>
       `;
       grid.appendChild(card);
@@ -702,6 +1146,7 @@ async function loadChats() {
 
 async function openChat(chatId) {
   state.activeChatId = chatId;
+  document.getElementById("view-chats")?.classList.add("chat-open");
   try {
     const d = await api(`/api/chats/messages?chat_id=${encodeURIComponent(chatId)}`);
     document.getElementById("chat-thread-title").textContent = `Чат с ${d.peer}`;
@@ -745,7 +1190,7 @@ function setPendingImage(b64, name) {
   const prev = document.getElementById("chat-img-preview");
   if (b64) {
     prev.classList.remove("hidden");
-    prev.innerHTML = `${icon("paperclip")}<span>Прикреплено: <strong>${escapeHtml(name)}</strong></span> <button type="button" class="btn btn-ghost btn-xs" aria-label="Убрать файл" onclick="clearPendingImage()">${icon("x")}</button>`;
+    prev.innerHTML = `${icon("paperclip")}<span>Прикреплено: <strong>${escapeHtml(name)}</strong></span> <button type="button" class="btn btn-ghost btn-xs" aria-label="Убрать файл" data-clear-img="1">${icon("x")}</button>`;
   } else {
     prev.classList.add("hidden");
     prev.innerHTML = "";
@@ -767,10 +1212,10 @@ async function loadDeals() {
           <td><span class="badge badge-demo">${escapeHtml(x.status)}</span></td>
           <td class="muted-sm">${escapeHtml(x.created_at)}</td>
           <td class="header-actions">
-            <button class="btn btn-secondary btn-xs" onclick="dealAction('${escapeHtml(x.id)}','SENT')">Подтвердить</button>
-            <button class="btn btn-danger-ghost btn-xs" onclick="dealAction('${escapeHtml(x.id)}','ROLLED_BACK')">Возврат</button>
-            <button class="btn btn-ghost btn-xs" onclick="openProblemModal('${escapeHtml(x.id)}')">${icon("flag")}Проблема</button>
-            ${x.chat_id ? `<button class="btn btn-ghost btn-xs" onclick="jumpToChat('${escapeHtml(x.chat_id)}')">Чат</button>` : ""}
+            <button type="button" class="btn btn-secondary btn-xs" data-deal-id="${escapeHtml(x.id)}" data-deal-action="SENT">Подтвердить</button>
+            <button type="button" class="btn btn-danger-ghost btn-xs" data-deal-id="${escapeHtml(x.id)}" data-deal-action="ROLLED_BACK">Возврат</button>
+            <button type="button" class="btn btn-ghost btn-xs" data-deal-problem="${escapeHtml(x.id)}">${icon("flag")}Проблема</button>
+            ${x.chat_id ? `<button type="button" class="btn btn-ghost btn-xs" data-chat-jump="${escapeHtml(x.chat_id)}">Чат</button>` : ""}
           </td>
         </tr>`
       )
@@ -832,6 +1277,10 @@ async function loadItems() {
   try {
     const d = await api(`/api/items?status=${encodeURIComponent(state.itemStatus)}`);
     state.itemsList = d.items || [];
+    const caps = getActiveCapabilities();
+    const canBump = caps.bump !== false;
+    const canRestore = caps.restore !== false;
+    const canMarket = caps.market_check !== false;
     document.getElementById("items-tbody").innerHTML = d.items
       .map(
         (x) => `<tr>
@@ -841,17 +1290,17 @@ async function loadItems() {
           <td>${escapeHtml(x.views)}</td>
           <td><span class="badge badge-ok">${escapeHtml(x.status)}</span></td>
           <td class="header-actions">
-            <button class="btn btn-accent btn-xs" onclick="openMarketCheck('${escapeHtml(x.id)}')" title="Цены конкурентов">${icon("chart")}Рынок</button>
-            <button class="btn btn-secondary btn-xs" aria-label="Поднять лот" title="Поднять" onclick="itemOp('${escapeHtml(x.id)}','bump')">${icon("arrow-up")}</button>
-            <button class="btn btn-secondary btn-xs" aria-label="Восстановить лот" title="Восстановить" onclick="itemOp('${escapeHtml(x.id)}','restore')">${icon("rotate")}</button>
-            <button class="btn btn-secondary btn-xs" aria-label="Редактировать лот" title="Редактировать" onclick="openItemModalById('${escapeHtml(x.id)}')">${icon("pencil")}</button>
-            <button class="btn btn-danger-ghost btn-xs" aria-label="Удалить лот" title="Удалить" onclick="deleteItem('${escapeHtml(x.id)}')">${icon("trash")}</button>
+            <button type="button" class="btn btn-accent btn-xs" ${canMarket ? "" : "disabled"} data-item-market="${escapeHtml(x.id)}" title="Цены конкурентов">${icon("chart")}Рынок</button>
+            <button type="button" class="btn btn-secondary btn-xs" ${canBump ? "" : "disabled"} aria-label="Поднять лот" title="${canBump ? "Поднять" : "Не поддерживается на этой площадке"}" data-item-id="${escapeHtml(x.id)}" data-item-op="bump">${icon("arrow-up")}</button>
+            <button type="button" class="btn btn-secondary btn-xs" ${canRestore ? "" : "disabled"} aria-label="Восстановить лот" title="${canRestore ? "Восстановить" : "Не поддерживается"}" data-item-id="${escapeHtml(x.id)}" data-item-op="restore">${icon("rotate")}</button>
+            <button type="button" class="btn btn-secondary btn-xs" aria-label="Редактировать лот" title="Редактировать" data-item-edit="${escapeHtml(x.id)}">${icon("pencil")}</button>
+            <button type="button" class="btn btn-danger-ghost btn-xs" aria-label="Удалить лот" title="Удалить" data-item-del="${escapeHtml(x.id)}">${icon("trash")}</button>
           </td>
         </tr>`
       )
       .join("");
   } catch (e) {
-    toast(e.message, true);
+    if (!e.lanAuthRequired) toast(e.message, true);
   }
 }
 
@@ -1081,7 +1530,7 @@ async function loadAutomation() {
     (d.fast_replies || []).forEach((txt, idx) => {
       const row = document.createElement("div");
       row.className = "ad-rule";
-      row.innerHTML = `<div class="muted-sm" style="color:var(--text)">${escapeHtml(txt)}</div>`;
+      row.innerHTML = `<div class="muted-sm" style="color:var(--ink)">${escapeHtml(txt)}</div>`;
       const del = document.createElement("button");
       del.className = "btn btn-danger-ghost btn-xs";
       del.textContent = "Удалить";
@@ -1101,8 +1550,21 @@ async function loadAutomation() {
       card.innerHTML = `
         <label class="row-between"><strong>${escapeHtml(k)}</strong><input type="checkbox" id="ev-chk-${escapeHtml(k)}" ${val.enabled ? "checked" : ""} /></label>
         <textarea id="ev-txt-${escapeHtml(k)}" rows="2">${escapeHtml((val.text || []).join("\n"))}</textarea>
-        <button class="btn btn-secondary btn-xs" onclick="saveEvMsg('${escapeHtml(k)}')">Сохранить шаблон</button>
+        <button type="button" class="btn btn-secondary btn-xs">Сохранить шаблон</button>
       `;
+      const chk = card.querySelector("input[type='checkbox']");
+      const txtArea = card.querySelector("textarea");
+      card.querySelector("button").onclick = async () => {
+        try {
+          await api("/api/automation/messages/update", {
+            method: "POST",
+            body: JSON.stringify({ key: k, enabled: chk.checked, text: txtArea.value }),
+          });
+          toast(`Шаблон ${k} сохранён`);
+        } catch (e) {
+          toast(e.message, true);
+        }
+      };
       evBox.appendChild(card);
     });
   } catch (e) {
@@ -1130,12 +1592,28 @@ async function loadProfileAndModules() {
   try {
     const [p, m] = await Promise.all([api("/api/profile"), api("/api/modules")]);
     const acc = p.account;
+    const pName = PLATFORM_NAMES[p.platform || state.activePlatform] || "Площадка";
     document.getElementById("profile-details").innerHTML = `
-      <div class="ad-rule"><span>Аккаунт</span><strong>@${escapeHtml(acc.username)} (${escapeHtml(acc.id)})</strong></div>
+      <div class="ad-rule"><span>Площадка / Аккаунт</span><strong>${escapeHtml(pName)} · @${escapeHtml(acc.username)} (${escapeHtml(acc.id)})</strong></div>
       <div class="ad-rule"><span>Баланс всего / На вывод</span><strong>${acc.balance.value} ₽ / ${acc.balance.withdrawable} ₽</strong></div>
       <div class="ad-rule"><span>Рейтинг</span><strong style="display:inline-flex;align-items:center;gap:5px">${icon("star")}${acc.rating} (${acc.reviews_count})</strong></div>
-      <div class="ad-rule"><span>Прокси / Cookie</span><span class="mono-sm">${escapeHtml(p.proxy_mask)} • ${escapeHtml(p.cookie_mask)}</span></div>
+      <div class="ad-rule"><span>Прокси / Ключ</span><span class="mono-sm">${escapeHtml(p.proxy_mask)} • ${escapeHtml(p.cookie_mask)}</span></div>
     `;
+
+    const mpListEl = document.getElementById("profile-mp-list");
+    if (mpListEl) {
+      mpListEl.innerHTML = ["playerok", "funpay", "ggsel"]
+        .map((id) => {
+          const info = state.marketplaces[id] || {};
+          const modeTxt = info.connected ? (info.mode === "live" ? "Live" : "Демо") : "Выкл";
+          const badgeCls = info.connected ? (info.mode === "live" ? "badge-ok" : "badge-demo") : "badge-warn";
+          const u = info.account?.username ? `@${info.account.username}` : "не подключено";
+          return `<div class="ad-rule"><span><strong>${escapeHtml(PLATFORM_NAMES[id])}</strong> <span class="muted-sm">${escapeHtml(u)}</span></span><span class="badge ${badgeCls}">${modeTxt}</span></div>`;
+        })
+        .join("");
+    }
+    if (p.network) updateNetworkBanner(p.network);
+    syncMarketplaceUI();
 
     document.getElementById("tx-tbody").innerHTML = p.transactions
       .map(
@@ -1165,23 +1643,44 @@ async function loadProfileAndModules() {
       });
     }
   } catch (e) {
-    toast(e.message, true);
+    if (!e.lanAuthRequired) toast(e.message, true);
   }
 }
 
 let _keepaliveEs = null;
 let _heartbeatTimer = null;
 
+function stopKeepalive() {
+  if (_keepaliveEs) {
+    try {
+      _keepaliveEs.close();
+    } catch (e) {}
+    _keepaliveEs = null;
+  }
+  if (_heartbeatTimer) {
+    clearInterval(_heartbeatTimer);
+    _heartbeatTimer = null;
+  }
+}
+
 function startKeepalive() {
-  if (!_keepaliveEs && typeof EventSource !== "undefined") {
+  if (state.lanLocked) return;
+  if ((!_keepaliveEs || _keepaliveEs.readyState === 2) && typeof EventSource !== "undefined") {
     try {
       _keepaliveEs = new EventSource("/api/keepalive");
+      _keepaliveEs.onerror = () => {
+        if (_keepaliveEs && _keepaliveEs.readyState === 2) {
+          _keepaliveEs = null;
+        }
+      };
     } catch (e) {}
   }
   if (!_heartbeatTimer) {
     api("/api/heartbeat", { method: "POST", body: "{}" }).catch(() => {});
     _heartbeatTimer = setInterval(() => {
-      api("/api/heartbeat", { method: "POST", body: "{}" }).catch(() => {});
+      if (!state.lanLocked) {
+        api("/api/heartbeat", { method: "POST", body: "{}" }).catch(() => {});
+      }
     }, 5000);
   }
 }
@@ -1195,26 +1694,367 @@ window.addEventListener("pagehide", () => {
   }
 });
 
-document.addEventListener("DOMContentLoaded", () => {
-  startKeepalive();
+window.addEventListener("pageshow", () => {
+  if (state.bootDone && !state.lanLocked) {
+    startKeepalive();
+    schedulePoll();
+  }
+});
+
+document.addEventListener("visibilitychange", () => {
+  if (!state.bootDone) return;
+  if (document.visibilityState === "visible" && !state.lanLocked) {
+    startKeepalive();
+    if (!document.getElementById("app-shell").classList.contains("hidden")) {
+      loadDashboard(state.view === "dashboard");
+    }
+  }
+  schedulePoll();
+});
+
+document.addEventListener("DOMContentLoaded", async () => {
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("/sw.js").catch(() => {});
+  }
+  try {
+    const cachedPerf = localStorage.getItem("pw_perf_mode");
+    applyPerfMode(cachedPerf || "auto", false);
+  } catch (e) {
+    applyPerfMode("auto", false);
+  }
+
+  // Delegated click handlers (no inline onclick attribute interpolation)
+  document.getElementById("lan-urls-list").addEventListener("click", (ev) => {
+    const btn = ev.target.closest("[data-copy-url]");
+    if (btn) window.copyText(btn.dataset.copyUrl, "Ссылка скопирована");
+  });
+  document.getElementById("wh-shelves-grid").addEventListener("click", (ev) => {
+    const delItemBtn = ev.target.closest("[data-wh-del-shelf]");
+    if (delItemBtn) {
+      window.delWhItem(delItemBtn.dataset.whDelShelf, Number(delItemBtn.dataset.whDelIdx));
+      return;
+    }
+    const editBtn = ev.target.closest("[data-shelf-edit]");
+    if (editBtn) {
+      window.openShelfModalById(editBtn.dataset.shelfEdit);
+      return;
+    }
+    const clearBtn = ev.target.closest("[data-shelf-clear]");
+    if (clearBtn) {
+      window.clearShelf(clearBtn.dataset.shelfClear);
+      return;
+    }
+    const delBtn = ev.target.closest("[data-shelf-del]");
+    if (delBtn) {
+      window.delShelf(delBtn.dataset.shelfDel);
+    }
+  });
+  document.getElementById("chat-img-preview").addEventListener("click", (ev) => {
+    if (ev.target.closest("[data-clear-img]")) window.clearPendingImage();
+  });
+  document.getElementById("deals-tbody").addEventListener("click", (ev) => {
+    const actBtn = ev.target.closest("[data-deal-action]");
+    if (actBtn) {
+      window.dealAction(actBtn.dataset.dealId, actBtn.dataset.dealAction);
+      return;
+    }
+    const probBtn = ev.target.closest("[data-deal-problem]");
+    if (probBtn) {
+      window.openProblemModal(probBtn.dataset.dealProblem);
+      return;
+    }
+    const chatBtn = ev.target.closest("[data-chat-jump]");
+    if (chatBtn) {
+      window.jumpToChat(chatBtn.dataset.chatJump);
+    }
+  });
+  document.getElementById("items-tbody").addEventListener("click", (ev) => {
+    const mktBtn = ev.target.closest("[data-item-market]");
+    if (mktBtn) {
+      window.openMarketCheck(mktBtn.dataset.itemMarket);
+      return;
+    }
+    const opBtn = ev.target.closest("[data-item-op]");
+    if (opBtn) {
+      window.itemOp(opBtn.dataset.itemId, opBtn.dataset.itemOp);
+      return;
+    }
+    const editBtn = ev.target.closest("[data-item-edit]");
+    if (editBtn) {
+      window.openItemModalById(editBtn.dataset.itemEdit);
+      return;
+    }
+    const delBtn = ev.target.closest("[data-item-del]");
+    if (delBtn) {
+      window.deleteItem(delBtn.dataset.itemDel);
+    }
+  });
+  document.getElementById("quests-list").addEventListener("click", (ev) => {
+    const togBtn = ev.target.closest("[data-quest-toggle]");
+    if (togBtn) {
+      window.toggleQuest(togBtn.dataset.questToggle);
+      return;
+    }
+    const launchBtn = ev.target.closest("[data-quest-launch]");
+    if (launchBtn) {
+      window.launchQuest(launchBtn.dataset.questLaunch);
+    }
+  });
+
   document.getElementById("modal-close").onclick = closeModal;
   document.getElementById("modal-backdrop").onclick = (ev) => {
     if (ev.target.id === "modal-backdrop") closeModal();
   };
 
-  document.getElementById("btn-login-demo").onclick = async () => {
+  // LAN PIN form
+  document.getElementById("lan-pin-form").onsubmit = async (ev) => {
+    ev.preventDefault();
+    const errEl = document.getElementById("lan-pin-error");
+    const btn = document.getElementById("lan-pin-submit");
+    const pin = (document.getElementById("lan-pin-input").value || "").trim();
+    if (errEl) errEl.classList.add("hidden");
     try {
-      const r = await api("/api/auth/login-demo", { method: "POST", body: "{}" });
-      enterShell(r.account);
+      await withLoading(btn, () =>
+        api("/api/network/unlock", { method: "POST", body: JSON.stringify({ pin }) })
+      );
+      state.lanLocked = false;
+      document.getElementById("lan-pin-backdrop").classList.add("hidden");
+      startKeepalive();
+      await initAuthScreen();
+    } catch (e) {
+      if (errEl) {
+        errEl.textContent = e.message || "Неверный PIN-код";
+        errEl.classList.remove("hidden");
+      } else {
+        toast(e.message, true);
+      }
+    }
+  };
+
+  // Mobile drawer & bottom nav
+  document.getElementById("btn-mobile-menu").onclick = openDrawer;
+  document.getElementById("btn-drawer-close").onclick = closeDrawer;
+  document.getElementById("sidebar-backdrop").onclick = closeDrawer;
+  document.getElementById("btn-mb-more").onclick = openDrawer;
+  document.querySelectorAll(".mb-nav-item[data-view]").forEach((b) => {
+    b.onclick = () => switchView(b.dataset.view);
+  });
+  document.getElementById("btn-drawer-quests").onclick = () => {
+    closeDrawer();
+    openQuestsModal();
+  };
+  document.getElementById("btn-chat-back").onclick = () => {
+    document.getElementById("view-chats")?.classList.remove("chat-open");
+  };
+
+  // Multi-marketplace switchers & Connect Modal
+  document.querySelectorAll(".mp-switcher--login .mp-pill").forEach((b) => {
+    b.onclick = () => {
+      state.loginPlatform = b.dataset.mp;
+      syncMarketplaceUI();
+    };
+  });
+  document.querySelectorAll("#mp-switcher-top .mp-pill, #sidebar-drawer .mp-pill").forEach((b) => {
+    b.onclick = () => {
+      closeDrawer();
+      selectPlatform(b.dataset.mp);
+    };
+  });
+  document.querySelectorAll("[data-open-mp-modal]").forEach((b) => {
+    b.onclick = () => {
+      closeDrawer();
+      openMpModal(state.activePlatform);
+    };
+  });
+  document.getElementById("mp-connect-close").onclick = closeMpModal;
+  document.getElementById("mp-connect-backdrop").onclick = (ev) => {
+    if (ev.target.id === "mp-connect-backdrop") closeMpModal();
+  };
+  document.querySelectorAll("#mp-modal-tabs .mp-tab").forEach((b) => {
+    b.onclick = () => {
+      state.mpModalTab = b.dataset.mpTab;
+      renderMpModalStatus();
+    };
+  });
+  document.getElementById("btn-mp-demo-one").onclick = async () => {
+    const p = state.mpModalTab || "playerok";
+    const btn = document.getElementById("btn-mp-demo-one");
+    try {
+      await withLoading(btn, async () => {
+        const r = await api("/api/marketplaces/connect", {
+          method: "POST",
+          body: JSON.stringify({ platform: p, mode: "demo" }),
+        });
+        await api("/api/marketplaces/select", { method: "POST", body: JSON.stringify({ platform: p }) });
+        updateMarketplacesState(r.marketplaces, p);
+      });
+      closeMpModal();
+      toast(`${PLATFORM_NAMES[p]}: демо подключено`);
+      await initAuthScreen();
+    } catch (e) {
+      toast(e.message, true);
+    }
+  };
+  document.getElementById("btn-mp-demo-all").onclick = async () => {
+    const btn = document.getElementById("btn-mp-demo-all");
+    try {
+      await withLoading(btn, async () => {
+        const r = await api("/api/auth/login-demo", { method: "POST", body: "{}" });
+        if (r.marketplaces) updateMarketplacesState(r.marketplaces, r.active_platform);
+        closeMpModal();
+        enterShell(r.account);
+      });
+      toast("Демо-режим активен для всех площадок");
+    } catch (e) {
+      toast(e.message, true);
+    }
+  };
+  document.getElementById("btn-mp-disconnect").onclick = async () => {
+    const p = state.mpModalTab || "playerok";
+    try {
+      const r = await api("/api/marketplaces/disconnect", {
+        method: "POST",
+        body: JSON.stringify({ platform: p }),
+      });
+      updateMarketplacesState(r.marketplaces, r.active_platform);
+      toast(`${PLATFORM_NAMES[p]} отключена`);
+      await initAuthScreen();
+    } catch (e) {
+      toast(e.message, true);
+    }
+  };
+  document.getElementById("mp-connect-form").onsubmit = async (ev) => {
+    ev.preventDefault();
+    const p = state.mpModalTab || "playerok";
+    const btn = document.getElementById("btn-mp-connect-live");
+    const payload = { platform: p, mode: "live" };
+    if (p === "playerok") {
+      payload.cookies = document.getElementById("mp-pk-cookies").value;
+      payload.proxy = document.getElementById("mp-pk-proxy").value;
+      payload.user_agent = document.getElementById("mp-pk-ua").value;
+    } else if (p === "funpay") {
+      payload.golden_key = document.getElementById("mp-fp-key").value;
+      payload.proxy = document.getElementById("mp-fp-proxy").value;
+      payload.user_agent = document.getElementById("mp-fp-ua").value;
+    } else if (p === "ggsel") {
+      payload.seller_id = document.getElementById("mp-gg-seller").value;
+      payload.api_key = document.getElementById("mp-gg-apikey").value;
+      payload.proxy = document.getElementById("mp-gg-proxy").value;
+    }
+    try {
+      await withLoading(btn, async () => {
+        const r = await api("/api/marketplaces/connect", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+        await api("/api/marketplaces/select", { method: "POST", body: JSON.stringify({ platform: p }) });
+        updateMarketplacesState(r.marketplaces, p);
+      });
+      closeMpModal();
+      toast(`${PLATFORM_NAMES[p]} подключена (Live)`);
+      await initAuthScreen();
+    } catch (e) {
+      toast(e.message, true);
+    }
+  };
+
+  // QR / LAN Modal bindings
+  document.querySelectorAll("[data-open-qr-modal]").forEach((b) => {
+    b.onclick = () => {
+      closeDrawer();
+      openQrModal();
+    };
+  });
+  document.getElementById("lan-qr-close").onclick = closeQrModal;
+  document.getElementById("lan-qr-backdrop").onclick = (ev) => {
+    if (ev.target.id === "lan-qr-backdrop") closeQrModal();
+  };
+  document.getElementById("lan-toggle-enabled").onchange = async (ev) => {
+    try {
+      await api("/api/network/settings", {
+        method: "POST",
+        body: JSON.stringify({
+          lan_enabled: ev.target.checked,
+          require_pin: document.getElementById("lan-toggle-pin").checked,
+        }),
+      });
+      await loadNetworkInfo();
+      toast(ev.target.checked ? "Доступ с телефона включён" : "Доступ с телефона выключен");
+    } catch (e) {
+      toast(e.message, true);
+    }
+  };
+  document.getElementById("lan-toggle-pin").onchange = async (ev) => {
+    try {
+      await api("/api/network/settings", {
+        method: "POST",
+        body: JSON.stringify({
+          lan_enabled: document.getElementById("lan-toggle-enabled").checked,
+          require_pin: ev.target.checked,
+        }),
+      });
+      await loadNetworkInfo();
+    } catch (e) {
+      toast(e.message, true);
+    }
+  };
+  document.getElementById("btn-lan-regen-pin").onclick = async () => {
+    try {
+      await api("/api/network/settings", {
+        method: "POST",
+        body: JSON.stringify({ regenerate_pin: true }),
+      });
+      await loadNetworkInfo();
+      toast("Сгенерирован новый PIN-код");
+    } catch (e) {
+      toast(e.message, true);
+    }
+  };
+  document.getElementById("btn-lan-copy-pin").onclick = () => {
+    const pin = document.getElementById("lan-pin-display").textContent.trim();
+    if (pin && pin !== "------") window.copyText(pin, "PIN скопирован");
+  };
+  const shutdownHandler = async () => {
+    stopKeepalive();
+    if (state.pollTimer) clearInterval(state.pollTimer);
+    try {
+      await api("/api/shutdown", { method: "POST", body: "{}" });
+    } catch (e) {}
+    toast("Сервер остановлен");
+    window.close();
+  };
+  document.getElementById("btn-lan-shutdown").onclick = shutdownHandler;
+  document.getElementById("btn-lan-modal-shutdown").onclick = shutdownHandler;
+
+  // Performance Mode bindings
+  document.querySelectorAll("[data-set-perf]").forEach((btn) => {
+    btn.onclick = () => {
+      applyPerfMode(btn.dataset.setPerf, true);
+      toast(`Режим графики: ${btn.textContent.trim()}`);
+    };
+  });
+
+  document.getElementById("btn-login-demo").onclick = async () => {
+    const btn = document.getElementById("btn-login-demo");
+    try {
+      await withLoading(btn, async () => {
+        const r = await api("/api/auth/login-demo", { method: "POST", body: "{}" });
+        if (r.marketplaces) updateMarketplacesState(r.marketplaces, r.active_platform);
+        enterShell(r.account);
+      });
     } catch (e) {
       toast(e.message, true);
     }
   };
 
   document.getElementById("btn-login-saved").onclick = async () => {
+    const btn = document.getElementById("btn-login-saved");
     try {
-      const r = await api("/api/auth/login-saved", { method: "POST", body: "{}" });
-      enterShell(r.account);
+      await withLoading(btn, async () => {
+        const r = await api("/api/auth/login-saved", { method: "POST", body: "{}" });
+        if (r.marketplaces) updateMarketplacesState(r.marketplaces, r.active_platform);
+        enterShell(r.account);
+      });
     } catch (e) {
       toast(e.message, true);
     }
@@ -1232,16 +2072,49 @@ document.addEventListener("DOMContentLoaded", () => {
 
   document.getElementById("cookie-login-form").onsubmit = async (ev) => {
     ev.preventDefault();
+    const btn = document.getElementById("btn-login-submit");
+    const p = state.loginPlatform || "playerok";
     try {
-      const r = await api("/api/auth/login-cookie", {
-        method: "POST",
-        body: JSON.stringify({
-          cookies: document.getElementById("input-cookie").value,
-          proxy: document.getElementById("input-proxy").value,
-          user_agent: document.getElementById("input-ua").value,
-        }),
+      await withLoading(btn, async () => {
+        if (p === "playerok") {
+          const r = await api("/api/auth/login-cookie", {
+            method: "POST",
+            body: JSON.stringify({
+              cookies: document.getElementById("input-cookie").value,
+              proxy: document.getElementById("input-proxy").value,
+              user_agent: document.getElementById("input-ua").value,
+            }),
+          });
+          if (r.marketplaces) updateMarketplacesState(r.marketplaces, r.active_platform || "playerok");
+          enterShell(r.account);
+        } else if (p === "funpay") {
+          await api("/api/marketplaces/connect", {
+            method: "POST",
+            body: JSON.stringify({
+              platform: "funpay",
+              mode: "live",
+              golden_key: document.getElementById("input-fp-key").value,
+              proxy: document.getElementById("input-fp-proxy").value,
+              user_agent: document.getElementById("input-fp-ua").value,
+            }),
+          });
+          await api("/api/marketplaces/select", { method: "POST", body: JSON.stringify({ platform: "funpay" }) });
+          await initAuthScreen();
+        } else if (p === "ggsel") {
+          await api("/api/marketplaces/connect", {
+            method: "POST",
+            body: JSON.stringify({
+              platform: "ggsel",
+              mode: "live",
+              seller_id: document.getElementById("input-gg-seller").value,
+              api_key: document.getElementById("input-gg-apikey").value,
+              proxy: document.getElementById("input-gg-proxy").value,
+            }),
+          });
+          await api("/api/marketplaces/select", { method: "POST", body: JSON.stringify({ platform: "ggsel" }) });
+          await initAuthScreen();
+        }
       });
-      enterShell(r.account);
     } catch (e) {
       toast(e.message, true);
     }
@@ -1254,24 +2127,31 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("btn-toggle-pause").onclick = async () => {
     const r = await api("/api/engine/toggle-pause", { method: "POST", body: "{}" });
     toast(r.paused ? "Автоматизация на паузе" : "Автоматизация активна");
+    state.lastAccSig = "";
     loadDashboard(true);
   };
 
   document.getElementById("btn-bump-now").onclick = async () => {
+    const btn = document.getElementById("btn-bump-now");
     try {
-      const r = await api("/api/items/bump-all", { method: "POST", body: "{}" });
-      toast(`Поднято лотов: ${r.bumped} из ${r.total}`);
-      loadDashboard(true);
+      await withLoading(btn, async () => {
+        const r = await api("/api/items/bump-all", { method: "POST", body: "{}" });
+        toast(`Поднято лотов: ${r.bumped} из ${r.total}`);
+        loadDashboard(true);
+      });
     } catch (e) {
       toast(e.message, true);
     }
   };
 
   document.getElementById("btn-restore-now").onclick = async () => {
+    const btn = document.getElementById("btn-restore-now");
     try {
-      const r = await api("/api/items/restore-all", { method: "POST", body: "{}" });
-      toast(`Восстановлено истёкших: ${r.restored}`);
-      loadDashboard(true);
+      await withLoading(btn, async () => {
+        const r = await api("/api/items/restore-all", { method: "POST", body: "{}" });
+        toast(`Восстановлено истёкших: ${r.restored}`);
+        loadDashboard(true);
+      });
     } catch (e) {
       toast(e.message, true);
     }
@@ -1570,18 +2450,21 @@ document.addEventListener("DOMContentLoaded", () => {
   };
 
   document.getElementById("btn-run-diag").onclick = async () => {
+    const btn = document.getElementById("btn-run-diag");
     try {
-      const r = await api("/api/diagnostics");
-      const box = document.getElementById("diag-results");
-      box.classList.remove("hidden");
-      box.innerHTML = r.checks
-        .map(
-          (c) =>
-            `<div class="ad-rule"><span style="display:inline-flex;align-items:center;gap:8px"><span style="color:${c.ok ? "var(--green)" : "var(--red)"};display:inline-flex">${icon(c.ok ? "check" : "x")}</span><strong>${escapeHtml(c.name)}</strong></span><span class="muted-sm">${escapeHtml(c.detail)}</span></div>`
-        )
-        .join("");
-      toast(r.ok ? "Диагностика: всё работает отлично" : "Обнаружены проблемы — см. детали", !r.ok);
-      emitQuestEvent("sys:diag");
+      await withLoading(btn, async () => {
+        const r = await api("/api/diagnostics");
+        const box = document.getElementById("diag-results");
+        box.classList.remove("hidden");
+        box.innerHTML = r.checks
+          .map(
+            (c) =>
+              `<div class="ad-rule"><span style="display:inline-flex;align-items:center;gap:8px"><span style="color:${c.ok ? "var(--green)" : "var(--red)"};display:inline-flex">${icon(c.ok ? "check" : "x")}</span><strong>${escapeHtml(c.name)}</strong></span><span class="muted-sm">${escapeHtml(c.detail)}</span></div>`
+          )
+          .join("");
+        toast(r.ok ? "Диагностика: всё работает отлично" : "Обнаружены проблемы — см. детали", !r.ok);
+        emitQuestEvent("sys:diag");
+      });
     } catch (e) {
       toast(e.message, true);
     }
@@ -1647,14 +2530,19 @@ document.addEventListener("DOMContentLoaded", () => {
     endTour(false);
     closeQuestsModal();
     dismissActiveQuest();
+    closeDrawer();
     if (state.pollTimer) clearInterval(state.pollTimer);
     if (state.autoSimTimer) clearInterval(state.autoSimTimer);
     document.getElementById("chk-auto-sim").checked = false;
+    state.lastAccSig = "";
+    state.lastLogsSig = "";
     await api("/api/auth/logout", { method: "POST", body: "{}" });
     initAuthScreen();
   };
 
   document.getElementById("btn-quit").onclick = async () => {
+    stopKeepalive();
+    if (state.pollTimer) clearInterval(state.pollTimer);
     try {
       await api("/api/shutdown", { method: "POST", body: "{}" });
     } catch (e) {}
@@ -1760,6 +2648,18 @@ document.addEventListener("DOMContentLoaded", () => {
     const inField = tag === "input" || tag === "textarea" || tag === "select";
 
     if (ev.key === "Escape") {
+      if (!document.getElementById("mp-connect-backdrop").classList.contains("hidden")) {
+        closeMpModal();
+        return;
+      }
+      if (!document.getElementById("lan-qr-backdrop").classList.contains("hidden")) {
+        closeQrModal();
+        return;
+      }
+      if (document.getElementById("sidebar-drawer")?.classList.contains("drawer-open")) {
+        closeDrawer();
+        return;
+      }
       if (!document.getElementById("modal-backdrop").classList.contains("hidden")) {
         closeModal();
         return;
@@ -1789,7 +2689,11 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 
-  initAuthScreen();
+  await initAuthScreen();
+  state.bootDone = true;
+  if (!state.lanLocked) {
+    startKeepalive();
+  }
 });
 
 // --- SPARKLINE & FIRST-RUN WELCOME / GUIDED TOUR ---
@@ -1797,6 +2701,9 @@ function renderSparkline(points) {
   const line = document.getElementById("spark-line");
   const area = document.getElementById("spark-area");
   if (!line || !area || !points.length) return;
+  const sig = points.join(",");
+  if (state.lastSparkSig === sig) return;
+  state.lastSparkSig = sig;
   const w = 220;
   const h = 52;
   const maxVal = Math.max(4, ...points);
@@ -1824,12 +2731,15 @@ function isQuestDone(qid) {
 function renderQuestsPill() {
   const btn = document.getElementById("btn-open-quests");
   const cnt = document.getElementById("quests-pill-count");
-  if (!btn || !cnt) return;
+  const drawerCnt = document.getElementById("drawer-quests-count");
   const total = PRACTICE_QUESTS.length;
   const done = PRACTICE_QUESTS.filter((q) => isQuestDone(q.id)).length;
+  const label = done >= total ? "Готово" : `${done}/${total}`;
+  if (drawerCnt) drawerCnt.textContent = label;
+  if (!btn || !cnt) return;
   btn.classList.toggle("hidden", Boolean(state.onboarding.quests_hidden));
   btn.classList.toggle("all-done", done >= total);
-  cnt.textContent = done >= total ? "Готово" : `${done}/${total}`;
+  cnt.textContent = label;
 }
 
 function openQuestsModal() {
@@ -1867,7 +2777,7 @@ function renderQuestsList() {
     const isRunning = state.activeQuestId === q.id && !state.activeQuestFinished;
     return `
       <div class="quest-item ${done ? "done" : ""}">
-        <button type="button" class="quest-check" aria-label="${done ? "Снять отметку" : "Отметить выполненной"}" onclick="toggleQuest('${q.id}')">${icon("check")}</button>
+        <button type="button" class="quest-check" aria-label="${done ? "Снять отметку" : "Отметить выполненной"}" data-quest-toggle="${escapeHtml(q.id)}">${icon("check")}</button>
         <div class="quest-info">
           <div class="quest-title-row">
             <span class="quest-title">${escapeHtml(q.title)}</span>
@@ -1875,7 +2785,7 @@ function renderQuestsList() {
           </div>
           <span class="quest-why-preview"><strong>Зачем:</strong> ${escapeHtml(q.whySummary)}</span>
         </div>
-        <button type="button" class="btn ${done ? "btn-ghost" : isRunning ? "btn-accent" : "btn-primary"} btn-xs" onclick="launchQuest('${q.id}')">${done ? "Повторить" : isRunning ? "Идёт…" : "Начать"}</button>
+        <button type="button" class="btn ${done ? "btn-ghost" : isRunning ? "btn-accent" : "btn-primary"} btn-xs" data-quest-launch="${escapeHtml(q.id)}">${done ? "Повторить" : isRunning ? "Идёт…" : "Начать"}</button>
       </div>
     `;
   }).join("");

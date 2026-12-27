@@ -5,17 +5,34 @@ import mimetypes
 import os
 import select
 import socket
+import socketserver
+import threading
 import time
 from http import HTTPStatus
+from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Callable
 from urllib.parse import parse_qs, urlparse
 
+from __init__ import VERSION
 from backend.app_state import AppController
 from engine.config import BUNDLE_DIR
 
 FRONTEND_DIR = os.path.join(BUNDLE_DIR, "frontend")
 ICON_PATH = os.path.join(BUNDLE_DIR, "assets", "wavedesk.ico")
+PNG_ICON_PATH = os.path.join(BUNDLE_DIR, "assets", "wavedesk.png")
+
+mimetypes.add_type("application/manifest+json", ".webmanifest")
+mimetypes.add_type("application/javascript", ".js")
+
+LOOPBACK_ADDRS = frozenset({"127.0.0.1", "::1", "::ffff:127.0.0.1"})
+
+
+def _q(qs: dict[str, list[str]], key: str, default: str | None = None) -> str | None:
+    vals = qs.get(key)
+    if not vals:
+        return default
+    return vals[0]
 
 
 class _DesktopRequestHandler(BaseHTTPRequestHandler):
@@ -24,12 +41,61 @@ class _DesktopRequestHandler(BaseHTTPRequestHandler):
     def log_message(self, format: str, *args) -> None:
         return
 
-    def _send_json(self, payload: dict, status: int = HTTPStatus.OK) -> None:
+    def _is_loopback(self) -> bool:
+        addr = (self.client_address[0] if self.client_address else "") or ""
+        return addr.strip() in LOOPBACK_ADDRS
+
+    def _extract_lan_token(self) -> str:
+        hdr_token = (self.headers.get("X-WaveDesk-Token") or "").strip()
+        if hdr_token:
+            return hdr_token
+        raw_cookie = self.headers.get("Cookie") or ""
+        if not raw_cookie:
+            return ""
+        try:
+            jar = SimpleCookie()
+            jar.load(raw_cookie)
+            morsel = jar.get("pw_lan_token")
+            return morsel.value.strip() if morsel else ""
+        except Exception:
+            return ""
+
+    def _is_lan_token_trusted(self) -> bool:
+        if self._is_loopback():
+            return True
+        tok = self._extract_lan_token()
+        return bool(tok and self.controller.is_lan_token_valid(tok))
+
+    def _is_lan_authorized(self) -> bool:
+        if self._is_loopback():
+            return True
+        if not self.controller.requires_lan_pin():
+            return True
+        return self._is_lan_token_trusted()
+
+    def _send_lan_unauthorized(self) -> None:
+        self._send_json(
+            {
+                "error": "Требуется PIN-код для доступа по сети",
+                "lan_auth_required": True,
+            },
+            HTTPStatus.UNAUTHORIZED,
+        )
+
+    def _send_json(
+        self,
+        payload: dict,
+        status: int = HTTPStatus.OK,
+        extra_headers: list[tuple[str, str]] | None = None,
+    ) -> None:
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        if extra_headers:
+            for k, v in extra_headers:
+                self.send_header(k, v)
         self.end_headers()
         self.wfile.write(body)
 
@@ -54,8 +120,17 @@ class _DesktopRequestHandler(BaseHTTPRequestHandler):
         if not os.path.isfile(abs_path):
             self._send_json({"error": "Not found"}, HTTPStatus.NOT_FOUND)
             return
-        guessed, _ = mimetypes.guess_type(abs_path)
-        ctype = mime or (f"{guessed}; charset=utf-8" if guessed and guessed.startswith("text/") else guessed or "application/octet-stream")
+        if abs_path.endswith(".webmanifest"):
+            ctype = mime or "application/manifest+json; charset=utf-8"
+        elif abs_path.endswith(".js"):
+            ctype = mime or "application/javascript; charset=utf-8"
+        else:
+            guessed, _ = mimetypes.guess_type(abs_path)
+            ctype = mime or (
+                f"{guessed}; charset=utf-8"
+                if guessed and guessed.startswith("text/")
+                else guessed or "application/octet-stream"
+            )
         with open(abs_path, "rb") as f:
             data = f.read()
         self.send_response(HTTPStatus.OK)
@@ -70,8 +145,23 @@ class _DesktopRequestHandler(BaseHTTPRequestHandler):
         if clean == "favicon.ico" and os.path.isfile(ICON_PATH):
             self._serve_file(ICON_PATH, "image/x-icon")
             return
-        target = os.path.abspath(os.path.join(FRONTEND_DIR, clean))
-        if not target.startswith(os.path.abspath(FRONTEND_DIR)):
+        if clean == "icon.png" and os.path.isfile(PNG_ICON_PATH):
+            self._serve_file(PNG_ICON_PATH, "image/png")
+            return
+        if clean == "manifest.webmanifest":
+            self._serve_file(os.path.join(FRONTEND_DIR, "manifest.webmanifest"), "application/manifest+json; charset=utf-8")
+            return
+        if clean == "sw.js":
+            self._serve_file(os.path.join(FRONTEND_DIR, "sw.js"), "application/javascript; charset=utf-8")
+            return
+
+        frontend_root = os.path.abspath(FRONTEND_DIR)
+        target = os.path.abspath(os.path.join(frontend_root, clean))
+        try:
+            if os.path.commonpath([frontend_root, target]) != frontend_root:
+                self._send_json({"error": "Forbidden"}, HTTPStatus.FORBIDDEN)
+                return
+        except ValueError:
             self._send_json({"error": "Forbidden"}, HTTPStatus.FORBIDDEN)
             return
         self._serve_file(target)
@@ -122,45 +212,59 @@ class _DesktopRequestHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = parsed.path
         qs = parse_qs(parsed.query)
-        self.controller.touch_heartbeat()
 
         try:
             if not path.startswith("/api/"):
+                self.controller.touch_heartbeat()
                 self._serve_static(path)
                 return
 
             c = self.controller
+            if path == "/api/health":
+                self._send_json({"ok": True, "version": VERSION})
+                return
+
+            if not self._is_lan_authorized():
+                self._send_lan_unauthorized()
+                return
+
+            c.touch_heartbeat()
+            pin_visible = self._is_lan_token_trusted()
+            platform = _q(qs, "platform")
+
             if path == "/api/keepalive":
                 self._handle_keepalive()
                 return
-            if path == "/api/health":
-                self._send_json({"ok": True})
-            elif path == "/api/auth/status":
-                self._send_json(c.auth_status())
+            if path == "/api/auth/status":
+                self._send_json(c.auth_status(include_pin=pin_visible))
+            elif path == "/api/marketplaces":
+                self._send_json(c.list_marketplaces())
+            elif path == "/api/network/info":
+                self._send_json(c.get_network_info(include_pin=pin_visible))
             elif path == "/api/dashboard":
-                self._send_json(c.dashboard())
+                self._send_json(c.dashboard(platform=platform, include_pin=pin_visible))
             elif path == "/api/warehouse":
-                self._send_json(c.warehouse_snapshot((qs.get("search") or [""])[0]))
+                self._send_json(c.warehouse_snapshot(_q(qs, "search", "") or ""))
             elif path == "/api/warehouse/export.csv":
                 self._send_csv(c.warehouse_export_csv(), "warehouse_issued.csv")
             elif path == "/api/chats":
-                self._send_json(c.list_chats())
+                self._send_json(c.list_chats(platform=platform))
             elif path == "/api/chats/messages":
-                self._send_json(c.get_chat_messages((qs.get("chat_id") or [""])[0]))
+                self._send_json(c.get_chat_messages(_q(qs, "chat_id", "") or "", platform=platform))
             elif path == "/api/deals":
-                self._send_json(c.list_deals((qs.get("status") or ["ALL"])[0]))
+                self._send_json(c.list_deals(_q(qs, "status", "ALL") or "ALL", platform=platform))
             elif path == "/api/deals/problem-templates":
-                self._send_json(c.get_problem_templates())
+                self._send_json(c.get_problem_templates(platform=platform))
             elif path == "/api/deals/export.csv":
-                self._send_csv(c.export_deals_csv(), "deals.csv")
+                self._send_csv(c.export_deals_csv(platform=platform), "deals.csv")
             elif path == "/api/items":
-                self._send_json(c.list_items((qs.get("status") or ["APPROVED"])[0]))
+                self._send_json(c.list_items(_q(qs, "status", "APPROVED") or "APPROVED", platform=platform))
             elif path == "/api/reviews":
-                r_raw = (qs.get("rating") or [""])[0]
+                r_raw = _q(qs, "rating", "") or ""
                 rating = int(r_raw) if r_raw.isdigit() and int(r_raw) > 0 else None
-                self._send_json(c.list_reviews_and_stats(rating))
+                self._send_json(c.list_reviews_and_stats(rating, platform=platform))
             elif path == "/api/profile":
-                self._send_json(c.get_profile_and_transactions())
+                self._send_json(c.get_profile_and_transactions(platform=platform, include_pin=pin_visible))
             elif path == "/api/diagnostics":
                 self._send_json(c.run_diagnostics())
             elif path == "/api/backup/export":
@@ -172,15 +276,32 @@ class _DesktopRequestHandler(BaseHTTPRequestHandler):
             else:
                 self._send_json({"error": f"Unknown endpoint {path}"}, HTTPStatus.NOT_FOUND)
         except Exception as e:
-            self._send_json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
+            err_payload = {"error": str(e)}
+            if getattr(e, "unsupported", False):
+                err_payload["unsupported"] = True
+            self._send_json(err_payload, HTTPStatus.BAD_REQUEST)
 
     def do_POST(self) -> None:
         path = urlparse(self.path).path
-        self.controller.touch_heartbeat()
         try:
-            body = self._read_json()
             c = self.controller
-            if path == "/api/heartbeat":
+            if path != "/api/network/unlock" and not self._is_lan_authorized():
+                self._send_lan_unauthorized()
+                return
+
+            c.touch_heartbeat()
+            body = self._read_json()
+            platform = body.get("platform")
+
+            if path == "/api/network/unlock":
+                token = c.verify_lan_pin(body.get("pin", ""))
+                self._send_json(
+                    {"ok": True, "token": token},
+                    extra_headers=[
+                        ("Set-Cookie", f"pw_lan_token={token}; HttpOnly; SameSite=Lax; Path=/"),
+                    ],
+                )
+            elif path == "/api/heartbeat":
                 c.touch_heartbeat()
                 self._send_json({"ok": True})
             elif path == "/api/auth/login-demo":
@@ -195,18 +316,31 @@ class _DesktopRequestHandler(BaseHTTPRequestHandler):
                         body.get("proxy", ""),
                     )
                 )
+            elif path == "/api/marketplaces/select":
+                self._send_json(c.select_marketplace(body.get("platform", "")))
+            elif path == "/api/marketplaces/connect":
+                self._send_json(c.connect_marketplace(body))
+            elif path == "/api/marketplaces/disconnect":
+                self._send_json(c.disconnect_marketplace(body.get("platform", "")))
             elif path == "/api/ui/theme":
                 self._send_json(c.set_theme(body.get("theme", "")))
+            elif path == "/api/ui/perf":
+                self._send_json(c.set_perf_mode(body.get("perf_mode", "")))
             elif path == "/api/ui/onboarding":
                 self._send_json(c.set_onboarding(body))
+            elif path == "/api/network/settings":
+                if not self._is_lan_token_trusted() and c.requires_lan_pin():
+                    self._send_lan_unauthorized()
+                    return
+                self._send_json(c.update_network_settings(body))
             elif path == "/api/auth/import-console":
                 self._send_json(c.import_from_console())
             elif path == "/api/auth/logout":
                 self._send_json(c.logout())
             elif path == "/api/engine/toggle-pause":
-                self._send_json(c.toggle_pause())
+                self._send_json(c.toggle_pause(platform=platform))
             elif path == "/api/demo/simulate":
-                self._send_json(c.simulate_demo_event(body.get("kind", "random")))
+                self._send_json(c.simulate_demo_event(body.get("kind", "random"), platform=platform))
             elif path == "/api/warehouse/ingest":
                 self._send_json(c.warehouse_ingest(body.get("raw_text", ""), body.get("target_shelf_id", "AUTO")))
             elif path == "/api/warehouse/shelf/save":
@@ -224,30 +358,54 @@ class _DesktopRequestHandler(BaseHTTPRequestHandler):
                         body.get("text", ""),
                         body.get("image_base64", ""),
                         body.get("filename", "image.png"),
+                        platform=platform,
                     )
                 )
             elif path == "/api/chats/read":
-                self._send_json(c.mark_chat_read(body.get("chat_id", "")))
+                self._send_json(c.mark_chat_read(body.get("chat_id", ""), platform=platform))
             elif path == "/api/deals/update":
-                self._send_json(c.update_deal_status(body.get("deal_id", ""), body.get("status", "")))
+                self._send_json(c.update_deal_status(body.get("deal_id", ""), body.get("status", ""), platform=platform))
             elif path == "/api/deals/problem":
-                self._send_json(c.report_deal_problem(body.get("deal_id", ""), body.get("description", ""), body.get("template_id")))
+                self._send_json(
+                    c.report_deal_problem(
+                        body.get("deal_id", ""),
+                        body.get("description", ""),
+                        body.get("template_id"),
+                        platform=platform,
+                    )
+                )
             elif path == "/api/items/create":
-                self._send_json(c.create_item(body.get("name", ""), int(body.get("price", 0)), body.get("description", "")))
+                self._send_json(
+                    c.create_item(
+                        body.get("name", ""),
+                        int(body.get("price", 0)),
+                        body.get("description", ""),
+                        body.get("category", ""),
+                        platform=platform,
+                    )
+                )
             elif path == "/api/items/update":
-                self._send_json(c.update_item(body.get("item_id", ""), body.get("name", ""), int(body.get("price", 0)), body.get("description", "")))
+                self._send_json(
+                    c.update_item(
+                        body.get("item_id", ""),
+                        body.get("name", ""),
+                        int(body.get("price", 0)),
+                        body.get("description", ""),
+                        platform=platform,
+                    )
+                )
             elif path == "/api/items/delete":
-                self._send_json(c.delete_item(body.get("item_id", "")))
+                self._send_json(c.delete_item(body.get("item_id", ""), platform=platform))
             elif path == "/api/items/bump":
-                self._send_json(c.bump_item(body.get("item_id", "")))
+                self._send_json(c.bump_item(body.get("item_id", ""), platform=platform))
             elif path == "/api/items/restore":
-                self._send_json(c.restore_item(body.get("item_id", "")))
+                self._send_json(c.restore_item(body.get("item_id", ""), platform=platform))
             elif path == "/api/items/bump-all":
-                self._send_json(c.bump_all())
+                self._send_json(c.bump_all(platform=platform))
             elif path == "/api/items/restore-all":
-                self._send_json(c.restore_all())
+                self._send_json(c.restore_all(platform=platform))
             elif path == "/api/items/market-check":
-                self._send_json(c.market_check(body.get("item_id", "")))
+                self._send_json(c.market_check(body.get("item_id", ""), platform=platform))
             elif path == "/api/backup/import":
                 self._send_json(c.import_backup(body))
             elif path == "/api/profile/withdraw":
@@ -287,21 +445,56 @@ class _DesktopRequestHandler(BaseHTTPRequestHandler):
             else:
                 self._send_json({"error": f"Unknown endpoint {path}"}, HTTPStatus.NOT_FOUND)
         except Exception as e:
-            self._send_json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
+            err_payload = {"error": str(e)}
+            if getattr(e, "unsupported", False):
+                err_payload["unsupported"] = True
+            self._send_json(err_payload, HTTPStatus.BAD_REQUEST)
 
 
 class _DesktopHTTPServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
 
+    def server_bind(self) -> None:
+        socketserver.TCPServer.server_bind(self)
+        host, port = self.server_address[:2]
+        self.server_name = host or "localhost"
+        self.server_port = port
 
-def create_server(host: str = "127.0.0.1", port: int = 0, on_shutdown: Callable | None = None):
-    controller = AppController(on_shutdown=on_shutdown)
+
+def create_server(
+    host: str = "127.0.0.1",
+    port: int = 0,
+    on_shutdown: Callable | None = None,
+    controller: AppController | None = None,
+):
+    ctrl = controller if controller is not None else AppController(
+        on_shutdown=on_shutdown,
+        primary_host=host,
+        primary_port=port,
+    )
 
     class BoundHandler(_DesktopRequestHandler):
         pass
 
-    BoundHandler.controller = controller
+    BoundHandler.controller = ctrl
     httpd = _DesktopHTTPServer((host, port), BoundHandler)
     actual_port = httpd.server_address[1]
-    return httpd, controller, actual_port
+    ctrl.set_server_binding(host, actual_port, _DesktopHTTPServer, BoundHandler)
+    return httpd, ctrl, actual_port
+
+
+def start_server(
+    host: str = "127.0.0.1",
+    port: int = 0,
+    on_shutdown: Callable | None = None,
+    controller: AppController | None = None,
+):
+    httpd, ctrl, actual_port = create_server(
+        host=host,
+        port=port,
+        on_shutdown=on_shutdown,
+        controller=controller,
+    )
+    threading.Thread(target=httpd.serve_forever, daemon=True, name="pw-desktop-http").start()
+    return httpd, ctrl, actual_port

@@ -2,12 +2,18 @@
 <html lang="ru" data-type="software" data-theme="obsidian">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#07080a" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="WaveDesk" />
   <title>WaveDesk: локальный open-source помощник продавца</title>
   <meta name="description" content="Локальное open-source приложение для учёта склада, быстрых ответов, сравнения цен и аналитики чистой прибыли." />
-  <link rel="icon" href="/favicon.ico?v=1.2.3" />
-  <link rel="stylesheet" href="/styles.css?v=1.2.3" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" href="/favicon.ico?v=1.3.0" />
+  <link rel="apple-touch-icon" href="/icon.png" />
+  <link rel="stylesheet" href="/styles.css?v=1.3.0" />
 </head>
 <body>
   <!-- Atmospheric theme canvas (taste-skill grounds: glow, grain, dot-matrix, studio sweep, ruled grid) -->
@@ -63,6 +69,15 @@
     <symbol id="i-palette" viewBox="0 0 24 24"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor" /><circle cx="17.5" cy="10.5" r=".5" fill="currentColor" /><circle cx="8.5" cy="7.5" r=".5" fill="currentColor" /><circle cx="6.5" cy="12.5" r=".5" fill="currentColor" /><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z" /></symbol>
     <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><circle cx="12" cy="12" r="6" /><circle cx="12" cy="12" r="2" /></symbol>
     <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><path d="M12 16v-4" /><path d="M12 8h.01" /></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16" /><path d="M4 12h16" /><path d="M4 18h16" /></symbol>
+    <symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="M19 12H5" /><path d="m12 19-7-7 7-7" /></symbol>
+    <symbol id="i-smartphone" viewBox="0 0 24 24"><rect width="14" height="20" x="5" y="2" rx="2" ry="2" /><path d="M12 18h.01" /></symbol>
+    <symbol id="i-qr" viewBox="0 0 24 24"><rect width="5" height="5" x="3" y="3" rx="1" /><rect width="5" height="5" x="16" y="3" rx="1" /><rect width="5" height="5" x="3" y="16" rx="1" /><path d="M21 16h-3a2 2 0 0 0-2 2v3" /><path d="M21 21v.01" /><path d="M12 7v3a2 2 0 0 1-2 2H7" /><path d="M3 12h.01" /><path d="M12 3h.01" /><path d="M12 16v.01" /><path d="M16 12h1" /><path d="M21 12v.01" /><path d="M12 21v-1" /></symbol>
+    <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M12 20h.01" /><path d="M2 8.82a15 15 0 0 1 20 0" /><path d="M5 12.859a10 10 0 0 1 14 0" /><path d="M8.5 16.429a5 5 0 0 1 7 0" /></symbol>
+    <symbol id="i-cpu" viewBox="0 0 24 24"><rect width="16" height="16" x="4" y="4" rx="2" /><rect width="6" height="6" x="9" y="9" rx="1" /><path d="M15 2v2" /><path d="M15 20v2" /><path d="M2 15h2" /><path d="M2 9h2" /><path d="M20 15h2" /><path d="M20 9h2" /><path d="M9 2v2" /><path d="M9 20v2" /></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2" ry="2" /><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" /></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" /><path d="M2 12h20" /></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1" fill="currentColor" /><circle cx="19" cy="12" r="1" fill="currentColor" /><circle cx="5" cy="12" r="1" fill="currentColor" /></symbol>
   </svg>
 
   <div id="toast-container" aria-live="polite"></div>
@@ -75,6 +90,160 @@
         <button id="modal-close" class="icon-btn" aria-label="Закрыть окно"><svg class="i"><use href="#i-x" /></svg></button>
       </div>
       <div id="modal-body" class="form-stack mt-12"></div>
+    </div>
+  </div>
+
+  <!-- LAN PIN GATE MODAL -->
+  <div id="lan-pin-backdrop" class="modal-backdrop hidden">
+    <div class="modal-card lan-pin-card" role="dialog" aria-modal="true" aria-labelledby="lan-pin-title">
+      <div class="card-head">
+        <div class="brand-inline">
+          <svg class="logo-mark logo-mark--sm" aria-hidden="true"><use href="#i-logo" /></svg>
+          <div>
+            <h3 id="lan-pin-title">Доступ по локальной сети</h3>
+            <div class="muted-sm">Введите 6-значный PIN с экрана WaveDesk на ПК</div>
+          </div>
+        </div>
+      </div>
+      <form id="lan-pin-form" class="form-stack mt-12">
+        <label>
+          <span>PIN-код доступа</span>
+          <input id="lan-pin-input" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="12" autocomplete="one-time-code" placeholder="000000" required />
+        </label>
+        <div id="lan-pin-error" class="alert-err hidden"></div>
+        <button id="lan-pin-submit" type="submit" class="btn btn-primary full-w"><svg class="i"><use href="#i-lock" /></svg>Открыть WaveDesk</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MARKETPLACE CONNECT MODAL -->
+  <div id="mp-connect-backdrop" class="modal-backdrop hidden">
+    <div class="modal-card modal-card--wide" role="dialog" aria-modal="true" aria-labelledby="mp-connect-title">
+      <div class="card-head">
+        <div>
+          <h3 id="mp-connect-title">Площадки и подключения</h3>
+          <div class="muted-sm">Подключите Playerok, Funpay или GGSEL в режиме Демо или с живыми ключами</div>
+        </div>
+        <button id="mp-connect-close" class="icon-btn" type="button" aria-label="Закрыть окно площадок"><svg class="i"><use href="#i-x" /></svg></button>
+      </div>
+
+      <div class="mp-modal-tabs" id="mp-modal-tabs" role="tablist" aria-label="Выбор площадки">
+        <button type="button" class="mp-tab active" data-mp-tab="playerok"><span class="mp-dot" data-mp-dot="playerok"></span>Playerok</button>
+        <button type="button" class="mp-tab" data-mp-tab="funpay"><span class="mp-dot" data-mp-dot="funpay"></span>Funpay</button>
+        <button type="button" class="mp-tab" data-mp-tab="ggsel"><span class="mp-dot" data-mp-dot="ggsel"></span>GGSEL</button>
+      </div>
+
+      <div id="mp-tab-status" class="panel-inset row-between mt-12">
+        <div>
+          <div class="label-sm" id="mp-tab-status-title">Playerok</div>
+          <div class="muted-sm" id="mp-tab-status-sub">Не подключено</div>
+        </div>
+        <div class="header-actions">
+          <button type="button" id="btn-mp-demo-one" class="btn btn-secondary btn-xs"><svg class="i"><use href="#i-gamepad" /></svg>Демо площадки</button>
+          <button type="button" id="btn-mp-disconnect" class="btn btn-danger-ghost btn-xs hidden">Отключить</button>
+        </div>
+      </div>
+
+      <form id="mp-connect-form" class="form-stack mt-12">
+        <div id="mp-fields-playerok" class="form-stack">
+          <label>
+            <span>Cookie Playerok (Header String или JSON)</span>
+            <textarea id="mp-pk-cookies" rows="3" placeholder="token=...; __ddg5_=...  или  [{...}]"></textarea>
+          </label>
+          <div class="grid-2">
+            <label><span>HTTP-прокси (опционально)</span><input id="mp-pk-proxy" type="text" placeholder="user:pass@ip:port" /></label>
+            <label><span>User-Agent (опционально)</span><input id="mp-pk-ua" type="text" placeholder="Mozilla/5.0 ..." /></label>
+          </div>
+        </div>
+
+        <div id="mp-fields-funpay" class="form-stack hidden">
+          <label>
+            <span>golden_key (из cookie funpay.com)</span>
+            <input id="mp-fp-key" type="text" placeholder="32+ символа golden_key" />
+          </label>
+          <div class="grid-2">
+            <label><span>HTTP-прокси (опционально)</span><input id="mp-fp-proxy" type="text" placeholder="user:pass@ip:port" /></label>
+            <label><span>User-Agent (опционально)</span><input id="mp-fp-ua" type="text" placeholder="Mozilla/5.0 ..." /></label>
+          </div>
+          <p class="hint"><svg class="i"><use href="#i-info" /></svg>При отсутствии живого аккаунта используйте «Демо площадки» или «Демо всех площадок» — весь цикл продаж работает в песочнице.</p>
+        </div>
+
+        <div id="mp-fields-ggsel" class="form-stack hidden">
+          <div class="grid-2">
+            <label><span>Seller ID (Digiseller / GGSEL)</span><input id="mp-gg-seller" type="text" placeholder="Например, 123456" /></label>
+            <label><span>API Key</span><input id="mp-gg-apikey" type="text" placeholder="Секретный ключ продавца" /></label>
+          </div>
+          <label><span>HTTP-прокси (опционально)</span><input id="mp-gg-proxy" type="text" placeholder="user:pass@ip:port" /></label>
+          <p class="hint"><svg class="i"><use href="#i-info" /></svg>GGSEL не использует ручное поднятие лотов — управляйте ценой, товарами и автовыдачей.</p>
+        </div>
+
+        <div class="row-between">
+          <button type="button" id="btn-mp-demo-all" class="btn btn-accent"><svg class="i"><use href="#i-zap" /></svg>Демо всех площадок</button>
+          <button type="submit" id="btn-mp-connect-live" class="btn btn-primary">Подключить (Live)</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MOBILE ACCESS (QR + LAN) MODAL -->
+  <div id="lan-qr-backdrop" class="modal-backdrop hidden">
+    <div class="modal-card modal-card--wide" role="dialog" aria-modal="true" aria-labelledby="lan-qr-title">
+      <div class="card-head">
+        <div>
+          <h3 id="lan-qr-title">Доступ с телефона (Android / iPhone)</h3>
+          <div class="muted-sm">Полноценный WaveDesk в браузере смартфона по Wi-Fi в вашей локальной сети</div>
+        </div>
+        <button id="lan-qr-close" class="icon-btn" type="button" aria-label="Закрыть окно мобильного доступа"><svg class="i"><use href="#i-x" /></svg></button>
+      </div>
+
+      <div class="form-stack mt-12">
+        <label class="toggle-row">
+          <span><strong>Разрешить доступ из локальной сети (Wi-Fi / LAN)</strong><div class="muted-sm">Откроет сервер для телефона и планшета в этой же сети</div></span>
+          <input type="checkbox" id="lan-toggle-enabled" />
+        </label>
+
+        <div class="grid-2">
+          <label class="toggle-row">
+            <span>Запрашивать PIN-код</span>
+            <input type="checkbox" id="lan-toggle-pin" checked />
+          </label>
+          <div class="panel-inset row-between">
+            <div>
+              <div class="label-sm">PIN-код доступа</div>
+              <div id="lan-pin-display" class="mono-lg">------</div>
+            </div>
+            <div class="header-actions">
+              <button type="button" id="btn-lan-copy-pin" class="btn btn-secondary btn-xs" title="Скопировать PIN"><svg class="i"><use href="#i-copy" /></svg></button>
+              <button type="button" id="btn-lan-regen-pin" class="btn btn-secondary btn-xs" title="Новый PIN"><svg class="i"><use href="#i-refresh" /></svg></button>
+            </div>
+          </div>
+        </div>
+
+        <div class="lan-qr-grid">
+          <div class="lan-qr-box">
+            <div id="lan-qr-svg" class="qr-svg-wrap" aria-label="QR-код для подключения телефона"></div>
+            <span class="muted-sm" id="lan-qr-caption">Наведите камеру телефона</span>
+          </div>
+          <div class="form-stack">
+            <div>
+              <div class="label-sm">Ссылки для открытия на телефоне</div>
+              <div id="lan-urls-list" class="list-stack mt-12"></div>
+            </div>
+            <div class="panel-inset">
+              <div class="label-sm">Добавить на экран «Домой» (как приложение)</div>
+              <ul class="howto howto--compact mt-12">
+                <li><b>iOS</b><span>Safari → кнопка «Поделиться» → «На экран „Домой“»</span></li>
+                <li><b>Android</b><span>Chrome → меню ⋮ → «Добавить на гл. экран» / «Установить»</span></li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <div id="lan-modal-shutdown-row" class="panel-inset row-between hidden">
+          <span class="muted-sm">Сервер открыт для телефона в локальной сети</span>
+          <button type="button" id="btn-lan-modal-shutdown" class="btn btn-danger-ghost btn-xs"><svg class="i"><use href="#i-power" /></svg>Закрыть сервер</button>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -239,7 +408,7 @@
       <div class="brand-inline">
         <svg class="logo-mark logo-mark--sm" aria-hidden="true"><use href="#i-logo" /></svg>
         <span class="brand-title">WaveDesk</span>
-        <span class="badge badge-demo">v1.2</span>
+        <span class="badge badge-demo">v1.3</span>
       </div>
       <div class="theme-switcher" data-theme-group role="group" aria-label="Стиль оформления">
         <button type="button" class="ts-btn active" data-set-theme="obsidian"><span class="ts-dot ts-dot--obsidian"></span>Обсидиан</button>
@@ -274,13 +443,19 @@
       </aside>
 
       <div class="login-card">
+        <div class="mp-switcher mp-switcher--login" data-mp-switcher role="group" aria-label="Выбор площадки">
+          <button type="button" class="mp-pill active" data-mp="playerok"><span class="mp-dot" data-mp-dot="playerok"></span>Playerok</button>
+          <button type="button" class="mp-pill" data-mp="funpay"><span class="mp-dot" data-mp-dot="funpay"></span>Funpay</button>
+          <button type="button" class="mp-pill" data-mp="ggsel"><span class="mp-dot" data-mp-dot="ggsel"></span>GGSEL</button>
+        </div>
+
         <div class="demo-banner">
           <div class="demo-banner-icon"><svg class="i"><use href="#i-gamepad" /></svg></div>
           <div class="demo-banner-text">
             <strong>Демо без аккаунта</strong>
-            <span class="muted-sm">Безопасная песочница с симулятором событий</span>
+            <span class="muted-sm">Песочница сразу для Playerok, Funpay и GGSEL</span>
           </div>
-          <button id="btn-login-demo" class="btn btn-primary">Запустить демо</button>
+          <button id="btn-login-demo" class="btn btn-primary">Демо всех площадок</button>
         </div>
 
         <div id="saved-login-box" class="panel-inset hidden">
@@ -309,42 +484,91 @@
           </div>
         </div>
 
-        <div class="divider"><span>или свой аккаунт Playerok</span></div>
+        <div class="divider"><span id="login-divider-label">или свой аккаунт Playerok</span></div>
 
         <form id="cookie-login-form" class="form-stack">
-          <label>
-            <span>Cookie Playerok (Header String или JSON)</span>
-            <textarea id="input-cookie" rows="3" placeholder="token=...; __ddg5_=...  или  [{...}]"></textarea>
-          </label>
-          <div class="grid-2">
+          <div id="login-fields-playerok" class="form-stack">
+            <label>
+              <span>Cookie Playerok (Header String или JSON)</span>
+              <textarea id="input-cookie" rows="3" placeholder="token=...; __ddg5_=...  или  [{...}]"></textarea>
+            </label>
+            <div class="grid-2">
+              <label>
+                <span>HTTP-прокси (опционально)</span>
+                <input id="input-proxy" type="text" placeholder="user:pass@ip:port" />
+              </label>
+              <label>
+                <span>User-Agent (опционально)</span>
+                <input id="input-ua" type="text" placeholder="Mozilla/5.0 ..." />
+              </label>
+            </div>
+          </div>
+
+          <div id="login-fields-funpay" class="form-stack hidden">
+            <label>
+              <span>golden_key Funpay</span>
+              <input id="input-fp-key" type="text" placeholder="Введите golden_key из cookie funpay.com" />
+            </label>
+            <div class="grid-2">
+              <label>
+                <span>HTTP-прокси (опционально)</span>
+                <input id="input-fp-proxy" type="text" placeholder="user:pass@ip:port" />
+              </label>
+              <label>
+                <span>User-Agent (опционально)</span>
+                <input id="input-fp-ua" type="text" placeholder="Mozilla/5.0 ..." />
+              </label>
+            </div>
+          </div>
+
+          <div id="login-fields-ggsel" class="form-stack hidden">
+            <div class="grid-2">
+              <label>
+                <span>Seller ID (GGSEL / Digiseller)</span>
+                <input id="input-gg-seller" type="text" placeholder="123456" />
+              </label>
+              <label>
+                <span>API Key</span>
+                <input id="input-gg-apikey" type="text" placeholder="Ключ API продавца" />
+              </label>
+            </div>
             <label>
               <span>HTTP-прокси (опционально)</span>
-              <input id="input-proxy" type="text" placeholder="user:pass@ip:port" />
-            </label>
-            <label>
-              <span>User-Agent (опционально)</span>
-              <input id="input-ua" type="text" placeholder="Mozilla/5.0 ..." />
+              <input id="input-gg-proxy" type="text" placeholder="user:pass@ip:port" />
             </label>
           </div>
-          <p class="hint"><svg class="i"><use href="#i-lock" /></svg>Cookie хранится только на этом компьютере в bot_settings/config.json.</p>
+
+          <p class="hint"><svg class="i"><use href="#i-lock" /></svg>Ключи и cookie хранятся только локально в bot_settings/config.json.</p>
           <div class="login-actions">
-            <button type="submit" class="btn btn-secondary full-w">Подключить аккаунт</button>
+            <button type="submit" id="btn-login-submit" class="btn btn-secondary full-w">Подключить аккаунт</button>
           </div>
         </form>
       </div>
     </div>
   </section>
 
-  <!-- MAIN DESKTOP SHELL -->
+  <!-- MAIN DESKTOP & MOBILE SHELL -->
   <div id="app-shell" class="app-shell hidden">
-    <aside class="sidebar">
+    <div id="sidebar-backdrop" class="drawer-backdrop hidden" aria-hidden="true"></div>
+    <aside class="sidebar" id="sidebar-drawer" aria-label="Боковая навигация">
       <div class="sidebar-top">
         <div class="sidebar-brand">
           <svg class="logo-mark logo-mark--sm" aria-hidden="true"><use href="#i-logo" /></svg>
-          <div>
+          <div class="sidebar-brand-text">
             <div class="brand-title">WaveDesk</div>
-            <div class="brand-sub" id="app-version">Desktop v1.2.0</div>
+            <div class="brand-sub" id="app-version">Desktop v1.3.0</div>
           </div>
+          <button id="btn-drawer-close" class="icon-btn mobile-only" type="button" aria-label="Закрыть меню"><svg class="i"><use href="#i-x" /></svg></button>
+        </div>
+
+        <div class="drawer-mp-wrap mobile-only">
+          <div class="label-sm">Площадка</div>
+          <div class="mp-switcher mp-switcher--compact" data-mp-switcher role="group" aria-label="Площадка">
+            <button type="button" class="mp-pill active" data-mp="playerok"><span class="mp-dot" data-mp-dot="playerok"></span>Playerok</button>
+            <button type="button" class="mp-pill" data-mp="funpay"><span class="mp-dot" data-mp-dot="funpay"></span>Funpay</button>
+            <button type="button" class="mp-pill" data-mp="ggsel"><span class="mp-dot" data-mp-dot="ggsel"></span>GGSEL</button>
+          </div>
+          <button type="button" class="btn btn-secondary btn-xs full-w" data-open-mp-modal><svg class="i"><use href="#i-globe" /></svg>Подключить площадки</button>
         </div>
 
         <div class="account-card" id="account-card">
@@ -378,6 +602,16 @@
       </div>
 
       <div class="sidebar-bottom">
+        <div class="drawer-sec-controls mobile-only">
+          <button type="button" id="btn-drawer-quests" class="btn btn-secondary btn-xs full-w"><svg class="i"><use href="#i-target" /></svg>Задачи (<span id="drawer-quests-count">0/6</span>)</button>
+          <button type="button" class="btn btn-secondary btn-xs full-w" data-open-qr-modal><svg class="i"><use href="#i-qr" /></svg>Доступ с телефона (QR)</button>
+          <div class="theme-switcher theme-switcher--drawer" data-theme-group role="group" aria-label="Стиль оформления">
+            <button type="button" class="ts-btn active" data-set-theme="obsidian" title="Обсидиан"><span class="ts-dot ts-dot--obsidian"></span></button>
+            <button type="button" class="ts-btn" data-set-theme="terminal" title="Терминал"><span class="ts-dot ts-dot--terminal"></span></button>
+            <button type="button" class="ts-btn" data-set-theme="light" title="Светлая"><span class="ts-dot ts-dot--light"></span></button>
+            <button type="button" class="ts-btn" data-set-theme="emerald" title="Изумруд"><span class="ts-dot ts-dot--emerald"></span></button>
+          </div>
+        </div>
         <button id="btn-toggle-pause" class="btn btn-secondary full-w"><svg class="i"><use href="#i-pause" /></svg>Пауза автоматизации</button>
         <div class="sidebar-row">
           <button id="btn-start-tour" class="btn btn-ghost btn-xs" title="Показать обучение снова"><svg class="i"><use href="#i-help" /></svg>Обучение</button>
@@ -390,23 +624,59 @@
     <div class="workspace">
       <header class="topbar" id="app-topbar">
         <div class="topbar-left">
+          <button type="button" id="btn-mobile-menu" class="icon-btn mobile-only" aria-label="Открыть меню"><svg class="i"><use href="#i-menu" /></svg></button>
           <span id="topbar-title" class="topbar-title">Монитор</span>
-          <span id="engine-state-pill" class="badge badge-ok">Активен</span>
+          <span id="engine-state-pill" class="status-chip status-chip--ok desktop-only-inline" title="Состояние автоматизации">
+            <span class="status-chip-dot" aria-hidden="true"></span>
+            <span id="engine-state-text">Активен</span>
+          </span>
+        </div>
+        <div class="topbar-center desktop-only-flex">
+          <div class="mp-switcher mp-switcher--topbar" id="mp-switcher-top" data-mp-switcher role="group" aria-label="Выбор площадки">
+            <button type="button" class="mp-pill active" data-mp="playerok"><span class="mp-dot" data-mp-dot="playerok"></span>Playerok</button>
+            <button type="button" class="mp-pill" data-mp="funpay"><span class="mp-dot" data-mp-dot="funpay"></span>Funpay</button>
+            <button type="button" class="mp-pill" data-mp="ggsel"><span class="mp-dot" data-mp-dot="ggsel"></span>GGSEL</button>
+            <span class="mp-divider" aria-hidden="true"></span>
+            <button type="button" id="btn-mp-manage" class="mp-add-btn" title="Настройка и подключение площадок" aria-label="Подключить площадки" data-open-mp-modal><svg class="i"><use href="#i-plus" /></svg></button>
+          </div>
         </div>
         <div class="topbar-right">
-          <button type="button" id="btn-open-quests" class="quest-pill" title="Практические пошаговые задачи по выбору">
+          <button type="button" id="mobile-mp-pill" class="mp-pill-compact mobile-only" data-open-mp-modal title="Площадка">
+            <span class="mp-dot" id="mobile-mp-dot"></span>
+            <span id="mobile-mp-label">Playerok</span>
+          </button>
+          <button type="button" id="btn-mobile-qr" class="icon-btn mobile-only" data-open-qr-modal title="Телефон / QR / Статус" aria-label="Доступ с телефона и статус"><svg class="i"><use href="#i-qr" /></svg></button>
+
+          <button type="button" id="btn-desktop-qr" class="topbar-pill desktop-only-inline" data-open-qr-modal title="Открыть WaveDesk на телефоне (QR / Wi-Fi)">
+            <svg class="i"><use href="#i-smartphone" /></svg>
+            <span class="topbar-pill-label">Телефон</span>
+            <span id="desktop-lan-dot" class="topbar-lan-dot hidden" aria-hidden="true"></span>
+          </button>
+          <button type="button" id="btn-open-quests" class="topbar-pill quest-pill desktop-only-inline" title="Практические пошаговые задачи по выбору">
             <svg class="i"><use href="#i-target" /></svg>
-            <span>Задачи</span>
+            <span class="topbar-pill-label">Задачи</span>
             <span id="quests-pill-count" class="quest-pill-count">0/6</span>
           </button>
-          <div class="theme-switcher" id="theme-switcher-top" data-theme-group role="group" aria-label="Выбор стиля">
-            <button type="button" class="ts-btn active" data-set-theme="obsidian" title="Тёмное стекло"><span class="ts-dot ts-dot--obsidian"></span>Обсидиан</button>
-            <button type="button" class="ts-btn" data-set-theme="terminal" title="Графит и золото"><span class="ts-dot ts-dot--terminal"></span>Терминал</button>
-            <button type="button" class="ts-btn" data-set-theme="light" title="Светлая студия"><span class="ts-dot ts-dot--light"></span>Светлая</button>
-            <button type="button" class="ts-btn" data-set-theme="emerald" title="Тёмная сетка и изумруд"><span class="ts-dot ts-dot--emerald"></span>Изумруд</button>
+          <span class="topbar-sep desktop-only-inline" aria-hidden="true"></span>
+          <div class="theme-switcher theme-switcher--compact desktop-only-flex" id="theme-switcher-top" data-theme-group role="group" aria-label="Выбор стиля">
+            <button type="button" class="ts-btn active" data-set-theme="obsidian" data-tip="Обсидиан" title="Обсидиан — тёмное стекло" aria-label="Тема Обсидиан"><span class="ts-dot ts-dot--obsidian"></span></button>
+            <button type="button" class="ts-btn" data-set-theme="terminal" data-tip="Терминал" title="Терминал — графит и золото" aria-label="Тема Терминал"><span class="ts-dot ts-dot--terminal"></span></button>
+            <button type="button" class="ts-btn" data-set-theme="light" data-tip="Светлая" title="Светлая — чистая студия" aria-label="Светлая тема"><span class="ts-dot ts-dot--light"></span></button>
+            <button type="button" class="ts-btn" data-set-theme="emerald" data-tip="Изумруд" title="Изумруд — сетка и изумруд" aria-label="Тема Изумруд"><span class="ts-dot ts-dot--emerald"></span></button>
           </div>
         </div>
       </header>
+
+      <div id="lan-active-banner" class="lan-banner hidden">
+        <div class="lan-banner-text">
+          <svg class="i"><use href="#i-wifi" /></svg>
+          <span>Сервер работает для телефона по локальной сети</span>
+        </div>
+        <div class="header-actions">
+          <button type="button" class="btn btn-secondary btn-xs" data-open-qr-modal>QR и PIN</button>
+          <button type="button" id="btn-lan-shutdown" class="btn btn-danger-ghost btn-xs"><svg class="i"><use href="#i-power" /></svg>Закрыть сервер</button>
+        </div>
+      </div>
 
       <main class="main-content" id="main-content">
         <!-- DASHBOARD -->
@@ -622,7 +892,10 @@
             </div>
             <div class="card chat-thread-panel">
               <div class="card-head">
-                <span id="chat-thread-title" class="thread-title">Выберите чат слева</span>
+                <div class="chat-thread-head-left">
+                  <button type="button" id="btn-chat-back" class="btn btn-secondary btn-xs mobile-only"><svg class="i"><use href="#i-arrow-left" /></svg>Чаты</button>
+                  <span id="chat-thread-title" class="thread-title">Выберите чат слева</span>
+                </div>
                 <button id="btn-mark-read" class="btn btn-ghost btn-xs hidden"><svg class="i"><use href="#i-check" /></svg>Прочитано</button>
               </div>
               <div id="chat-messages" class="messages-box"></div>
@@ -889,6 +1162,22 @@
             <div class="card">
               <h3>Профиль и подключение</h3>
               <div id="profile-details" class="form-stack mt-12"></div>
+              <div class="panel-inset mt-12" id="mp-status-panel">
+                <div class="row-between">
+                  <div class="label-sm">Подключённые площадки</div>
+                  <button type="button" class="btn btn-secondary btn-xs" data-open-mp-modal>Настроить</button>
+                </div>
+                <div id="profile-mp-list" class="list-stack mt-12"></div>
+              </div>
+              <div class="panel-inset mt-12" id="mobile-lan-panel">
+                <div class="row-between">
+                  <div>
+                    <div class="label-sm">Доступ с телефона (Android / iPhone)</div>
+                    <div id="profile-lan-summary" class="muted-sm">Локальный режим (127.0.0.1)</div>
+                  </div>
+                  <button type="button" id="btn-profile-qr" class="btn btn-secondary btn-xs" data-open-qr-modal><svg class="i"><use href="#i-qr" /></svg>QR и LAN</button>
+                </div>
+              </div>
               <div class="panel-inset mt-12" id="system-panel">
                 <div class="label-sm">Диагностика и резервные копии</div>
                 <div class="header-actions mt-12">
@@ -933,6 +1222,19 @@
               </div>
               <hr class="sep" />
               <div class="card-head">
+                <div>
+                  <h3>Производительность и анимации</h3>
+                  <div class="muted-sm" id="perf-mode-hint">Режим для слабых устройств отключает blur и фоновые эффекты</div>
+                </div>
+                <span class="chip-icon chip--blue"><svg class="i"><use href="#i-cpu" /></svg></span>
+              </div>
+              <div class="perf-switcher" data-perf-group role="group" aria-label="Режим производительности">
+                <button type="button" class="perf-btn active" data-set-perf="auto">Авто</button>
+                <button type="button" class="perf-btn" data-set-perf="lite">Лёгкий (Lite)</button>
+                <button type="button" class="perf-btn" data-set-perf="full">Полный</button>
+              </div>
+              <hr class="sep" />
+              <div class="card-head">
                 <h3>Модули</h3>
                 <button id="btn-scan-modules" class="btn btn-ghost btn-xs"><svg class="i"><use href="#i-refresh" /></svg>Найти модули</button>
               </div>
@@ -953,9 +1255,17 @@
           </div>
         </section>
       </main>
+
+      <nav class="mobile-bottom-nav" id="mobile-bottom-nav" aria-label="Нижняя навигация">
+        <button type="button" class="mb-nav-item active" data-view="dashboard"><svg class="i"><use href="#i-activity" /></svg><span>Монитор</span></button>
+        <button type="button" class="mb-nav-item" data-view="warehouse"><svg class="i"><use href="#i-warehouse" /></svg><span>Склад</span></button>
+        <button type="button" class="mb-nav-item" data-view="chats"><svg class="i"><use href="#i-message" /></svg><span>Чаты</span></button>
+        <button type="button" class="mb-nav-item" data-view="deals"><svg class="i"><use href="#i-receipt" /></svg><span>Сделки</span></button>
+        <button type="button" class="mb-nav-item" id="btn-mb-more"><svg class="i"><use href="#i-more" /></svg><span>Ещё</span></button>
+      </nav>
     </div>
   </div>
 
-  <script src="/app.js?v=1.2.3"></script>
+  <script src="/app.js?v=1.3.0"></script>
 </body>
 </html>
