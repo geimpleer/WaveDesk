@@ -101,21 +101,22 @@ class WaveDeskV130Tests(unittest.TestCase):
 
     # 1. Version & Static/PWA Contracts
     def test_version_and_static_pwa_contracts(self):
-        self.assertEqual(app_pkg.VERSION, "1.3.0")
+        self.assertRegex(app_pkg.VERSION, r"^1\.\d+\.\d+$")
 
         st, _, health = self._req_json("/api/health")
         self.assertEqual(st, 200)
         self.assertTrue(health["ok"])
-        self.assertEqual(health["version"], "1.3.0")
+        self.assertEqual(health["version"], app_pkg.VERSION)
 
         st, _, auth = self._req_json("/api/auth/status")
         self.assertEqual(st, 200)
-        self.assertEqual(auth["version"], "1.3.0")
+        self.assertEqual(auth["version"], app_pkg.VERSION)
 
         st, _, html = self._req("/")
         self.assertEqual(st, 200)
+        major_minor = "v" + ".".join(app_pkg.VERSION.split(".")[:2])
         for marker in (
-            "v1.3",
+            major_minor,
             "manifest.webmanifest",
             "/icon.png",
             "lan-pin-backdrop",
@@ -491,7 +492,7 @@ class WaveDeskV130Tests(unittest.TestCase):
         with mock.patch.object(srv_mod, "LOOPBACK_ADDRS", frozenset()):
             st, _, h = self._req_json("/api/health", base_url=lan_base)
             self.assertEqual(st, 200)
-            self.assertEqual(h["version"], "1.3.0")
+            self.assertEqual(h["version"], app_pkg.VERSION)
 
             for protected in ("/api/auth/status", "/api/network/info", "/api/dashboard"):
                 st, _, err = self._req_json(protected, base_url=lan_base)
@@ -519,7 +520,7 @@ class WaveDeskV130Tests(unittest.TestCase):
                 headers={"Cookie": f"pw_lan_token={token}"},
             )
             self.assertEqual(st, 200)
-            self.assertEqual(auth_cookie["version"], "1.3.0")
+            self.assertEqual(auth_cookie["version"], app_pkg.VERSION)
             self.assertEqual(auth_cookie["network"]["pin"], pin)
 
             # Authorized via X-WaveDesk-Token header

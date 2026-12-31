@@ -239,6 +239,8 @@ class _DesktopRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(c.auth_status(include_pin=pin_visible))
             elif path == "/api/marketplaces":
                 self._send_json(c.list_marketplaces())
+            elif path == "/api/marketplaces/overview":
+                self._send_json(c.get_marketplaces_overview())
             elif path == "/api/network/info":
                 self._send_json(c.get_network_info(include_pin=pin_visible))
             elif path == "/api/dashboard":
@@ -326,6 +328,8 @@ class _DesktopRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(c.set_theme(body.get("theme", "")))
             elif path == "/api/ui/perf":
                 self._send_json(c.set_perf_mode(body.get("perf_mode", "")))
+            elif path == "/api/ui/snow":
+                self._send_json(c.set_snow_mode(bool(body.get("snow_enabled", False))))
             elif path == "/api/ui/onboarding":
                 self._send_json(c.set_onboarding(body))
             elif path == "/api/network/settings":
@@ -416,6 +420,20 @@ class _DesktopRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(c.update_filter_lists(body.get("target", ""), body.get("included", ""), body.get("excluded", "")))
             elif path == "/api/automation/extras/save":
                 self._send_json(c.update_extras(body))
+            elif path == "/api/automation/reprice/save":
+                self._send_json(c.update_reprice_settings(body))
+            elif path == "/api/automation/reprice/run":
+                self._send_json(
+                    c.run_auto_reprice_now(
+                        platform=body.get("platform"),
+                        step_rub=body.get("step_rub"),
+                        min_price=body.get("min_price"),
+                    )
+                )
+            elif path == "/api/telegram/settings":
+                self._send_json(c.update_telegram_settings(body))
+            elif path == "/api/telegram/test":
+                self._send_json(c.test_telegram_alert(body))
             elif path == "/api/automation/auto-delivery/add":
                 self._send_json(
                     c.add_auto_delivery(

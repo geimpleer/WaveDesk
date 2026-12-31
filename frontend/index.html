@@ -11,13 +11,15 @@
   <title>WaveDesk: локальный open-source помощник продавца</title>
   <meta name="description" content="Локальное open-source приложение для учёта склада, быстрых ответов, сравнения цен и аналитики чистой прибыли." />
   <link rel="manifest" href="/manifest.webmanifest" />
-  <link rel="icon" href="/favicon.ico?v=1.3.0" />
+  <link rel="icon" href="/favicon.ico?v=1.4.0" />
   <link rel="apple-touch-icon" href="/icon.png" />
-  <link rel="stylesheet" href="/styles.css?v=1.3.0" />
+  <link rel="stylesheet" href="/styles.css?v=1.4.0" />
 </head>
 <body>
-  <!-- Atmospheric theme canvas (taste-skill grounds: glow, grain, dot-matrix, studio sweep, ruled grid) -->
+  <!-- Atmospheric theme canvas (taste-skill grounds: glow, grain, dot-matrix, studio sweep, ruled grid, arctic aurora) -->
   <div class="canvas-fx" aria-hidden="true"></div>
+  <!-- Optional lightweight CSS snowfall (disabled automatically in Lite performance mode) -->
+  <div class="snow-fx" aria-hidden="true"></div>
 
   <!-- Icon sprite: line icons, 24px grid, 1.75 stroke -->
   <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
@@ -78,6 +80,8 @@
     <symbol id="i-copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2" ry="2" /><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" /></symbol>
     <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" /><path d="M2 12h20" /></symbol>
     <symbol id="i-more" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1" fill="currentColor" /><circle cx="19" cy="12" r="1" fill="currentColor" /><circle cx="5" cy="12" r="1" fill="currentColor" /></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" /></symbol>
+    <symbol id="i-snowflake" viewBox="0 0 24 24"><path d="M12 2v20" /><path d="m4.93 4.93 14.14 14.14" /><path d="M2 12h20" /><path d="m19.07 4.93-14.14 14.14" /><path d="m10 4 2 2 2-2" /><path d="m10 20 2-2 2 2" /><path d="m4 10 2 2-2 2" /><path d="m20 10-2 2 2 2" /></symbol>
   </svg>
 
   <div id="toast-container" aria-live="polite"></div>
@@ -90,6 +94,22 @@
         <button id="modal-close" class="icon-btn" aria-label="Закрыть окно"><svg class="i"><use href="#i-x" /></svg></button>
       </div>
       <div id="modal-body" class="form-stack mt-12"></div>
+    </div>
+  </div>
+
+  <!-- COMMAND PALETTE (Ctrl+K) -->
+  <div id="cmd-palette-backdrop" class="modal-backdrop hidden">
+    <div class="cmd-palette-card" role="dialog" aria-modal="true" aria-label="Быстрые команды WaveDesk">
+      <div class="cmd-search-row">
+        <svg class="i"><use href="#i-search" /></svg>
+        <input id="cmd-palette-input" type="text" placeholder="Поиск раздела, площадки, темы или действия…" autocomplete="off" />
+        <kbd class="kbd-chip">Esc</kbd>
+      </div>
+      <div id="cmd-palette-list" class="cmd-palette-list"></div>
+      <div class="cmd-palette-foot">
+        <span class="muted-sm">↑↓ выбор · Enter выполнить · Ctrl+K открыть</span>
+        <span class="badge badge-demo">WaveDesk v1.4</span>
+      </div>
     </div>
   </div>
 
@@ -293,6 +313,11 @@
             <span class="tc-title">Изумруд</span>
             <span class="tc-sub">Тёмная сетка · изумруд</span>
           </button>
+          <button type="button" class="theme-card" data-set-theme="winter">
+            <span class="tc-preview tc-preview--winter"><i></i><b></b></span>
+            <span class="tc-title">Арктика</span>
+            <span class="tc-sub">Морозное стекло · лёд</span>
+          </button>
         </div>
         <h2>Выберите стиль приложения</h2>
         <p class="lead">Нажмите на любую карточку — оформление изменится мгновенно. Стиль всегда можно переключить в верхней панели приложения.</p>
@@ -408,13 +433,14 @@
       <div class="brand-inline">
         <svg class="logo-mark logo-mark--sm" aria-hidden="true"><use href="#i-logo" /></svg>
         <span class="brand-title">WaveDesk</span>
-        <span class="badge badge-demo">v1.3</span>
+        <span class="badge badge-demo">v1.4</span>
       </div>
       <div class="theme-switcher" data-theme-group role="group" aria-label="Стиль оформления">
         <button type="button" class="ts-btn active" data-set-theme="obsidian"><span class="ts-dot ts-dot--obsidian"></span>Обсидиан</button>
         <button type="button" class="ts-btn" data-set-theme="terminal"><span class="ts-dot ts-dot--terminal"></span>Терминал</button>
         <button type="button" class="ts-btn" data-set-theme="light"><span class="ts-dot ts-dot--light"></span>Светлая</button>
         <button type="button" class="ts-btn" data-set-theme="emerald"><span class="ts-dot ts-dot--emerald"></span>Изумруд</button>
+        <button type="button" class="ts-btn" data-set-theme="winter"><span class="ts-dot ts-dot--winter"></span>Арктика</button>
       </div>
     </div>
 
@@ -556,7 +582,7 @@
           <svg class="logo-mark logo-mark--sm" aria-hidden="true"><use href="#i-logo" /></svg>
           <div class="sidebar-brand-text">
             <div class="brand-title">WaveDesk</div>
-            <div class="brand-sub" id="app-version">Desktop v1.3.0</div>
+            <div class="brand-sub" id="app-version">Desktop v1.4.0</div>
           </div>
           <button id="btn-drawer-close" class="icon-btn mobile-only" type="button" aria-label="Закрыть меню"><svg class="i"><use href="#i-x" /></svg></button>
         </div>
@@ -610,6 +636,7 @@
             <button type="button" class="ts-btn" data-set-theme="terminal" title="Терминал"><span class="ts-dot ts-dot--terminal"></span></button>
             <button type="button" class="ts-btn" data-set-theme="light" title="Светлая"><span class="ts-dot ts-dot--light"></span></button>
             <button type="button" class="ts-btn" data-set-theme="emerald" title="Изумруд"><span class="ts-dot ts-dot--emerald"></span></button>
+            <button type="button" class="ts-btn" data-set-theme="winter" title="Арктика (Зима)"><span class="ts-dot ts-dot--winter"></span></button>
           </div>
         </div>
         <button id="btn-toggle-pause" class="btn btn-secondary full-w"><svg class="i"><use href="#i-pause" /></svg>Пауза автоматизации</button>
@@ -647,6 +674,10 @@
           </button>
           <button type="button" id="btn-mobile-qr" class="icon-btn mobile-only" data-open-qr-modal title="Телефон / QR / Статус" aria-label="Доступ с телефона и статус"><svg class="i"><use href="#i-qr" /></svg></button>
 
+          <button type="button" id="btn-cmd-palette" class="topbar-pill topbar-cmd-btn desktop-only-inline" title="Быстрые команды и поиск (Ctrl+K)" aria-label="Быстрые команды">
+            <svg class="i"><use href="#i-search" /></svg>
+            <kbd class="kbd-chip topbar-cmd-kbd">Ctrl+K</kbd>
+          </button>
           <button type="button" id="btn-desktop-qr" class="topbar-pill desktop-only-inline" data-open-qr-modal title="Открыть WaveDesk на телефоне (QR / Wi-Fi)">
             <svg class="i"><use href="#i-smartphone" /></svg>
             <span class="topbar-pill-label">Телефон</span>
@@ -663,6 +694,7 @@
             <button type="button" class="ts-btn" data-set-theme="terminal" data-tip="Терминал" title="Терминал — графит и золото" aria-label="Тема Терминал"><span class="ts-dot ts-dot--terminal"></span></button>
             <button type="button" class="ts-btn" data-set-theme="light" data-tip="Светлая" title="Светлая — чистая студия" aria-label="Светлая тема"><span class="ts-dot ts-dot--light"></span></button>
             <button type="button" class="ts-btn" data-set-theme="emerald" data-tip="Изумруд" title="Изумруд — сетка и изумруд" aria-label="Тема Изумруд"><span class="ts-dot ts-dot--emerald"></span></button>
+            <button type="button" class="ts-btn" data-set-theme="winter" data-tip="Арктика" title="Арктика — зимнее стекло" aria-label="Тема Арктика"><span class="ts-dot ts-dot--winter"></span></button>
           </div>
         </div>
       </header>
@@ -713,6 +745,24 @@
           </div>
 
           <div id="listener-error-banner" class="alert-err hidden"></div>
+
+          <!-- UNIFIED 3-MARKETPLACE OVERVIEW (v1.4.0) -->
+          <div class="card mp-overview-card" id="mp-overview-card">
+            <div class="mp-overview-head">
+              <div class="mp-overview-total">
+                <span class="label-sm">Сводка по всем площадкам</span>
+                <div class="mp-overview-sum-row">
+                  <strong id="ov-total-balance" class="ov-total-val">0 ₽</strong>
+                  <span id="ov-connected-badge" class="badge badge-ok">0 из 3 онлайн</span>
+                </div>
+              </div>
+              <div class="header-actions">
+                <button type="button" id="btn-dash-reprice" class="btn btn-accent btn-xs" title="Автоматически обойти цены конкурентов на -1 ₽ с защитой минимальной цены"><svg class="i"><use href="#i-chart" /></svg>Автоцена −1 ₽</button>
+                <button type="button" class="btn btn-secondary btn-xs" data-open-mp-modal><svg class="i"><use href="#i-globe" /></svg>Площадки</button>
+              </div>
+            </div>
+            <div id="ov-platforms-grid" class="ov-platforms-grid"></div>
+          </div>
 
           <div id="demo-sim-bar" class="demo-bar hidden">
             <div class="demo-bar-text">
@@ -1045,6 +1095,51 @@
               <button id="btn-save-toggles" class="btn btn-primary mt-12">Сохранить настройки</button>
             </div>
 
+            <div class="card" id="auto-reprice-card">
+              <div class="card-head">
+                <h3>Умная автоцена (Автодемпинг)</h3>
+                <span class="badge badge-demo">v1.4</span>
+              </div>
+              <p class="muted-sm">Автоматически ставит цену ниже минимального конкурента, но никогда не опускает ниже защитного порога.</p>
+              <div class="form-stack mt-12">
+                <label class="toggle-row"><span>Включить умную автоцену</span><input type="checkbox" id="tg-reprice-enabled" /></label>
+                <div class="grid-2">
+                  <label><span class="muted-sm">Шаг снижения, ₽</span><input id="inp-reprice-step" type="text" value="1" /></label>
+                  <label><span class="muted-sm">Мин. цена (защита), ₽</span><input id="inp-reprice-min" type="text" value="50" /></label>
+                </div>
+                <div id="reprice-last-info" class="muted-sm">Последний запуск: ещё не запускалась</div>
+                <div class="header-actions">
+                  <button type="button" id="btn-save-reprice" class="btn btn-secondary">Сохранить</button>
+                  <button type="button" id="btn-run-reprice-now" class="btn btn-primary"><svg class="i"><use href="#i-chart" /></svg>Обновить цены сейчас</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="card" id="auto-telegram-card">
+              <div class="card-head">
+                <h3>Уведомления в Telegram</h3>
+                <span class="badge badge-demo">v1.4</span>
+              </div>
+              <p class="muted-sm">Мгновенные отчёты о сделках, автовыдачах и пустых полках прямо в ваш Telegram-бот.</p>
+              <div class="form-stack mt-12">
+                <label class="toggle-row"><span>Отправлять уведомления в Telegram</span><input type="checkbox" id="tg-notify-enabled" /></label>
+                <div class="grid-2">
+                  <label><span class="muted-sm">Bot Token (от @BotFather)</span><input id="inp-tg-token" type="text" placeholder="123456:ABC..." autocomplete="off" /></label>
+                  <label><span class="muted-sm">Chat ID получателя</span><input id="inp-tg-chatid" type="text" placeholder="Например, 123456789" /></label>
+                </div>
+                <div class="tg-flags-grid">
+                  <label class="toggle-row"><span>Новые сделки</span><input type="checkbox" id="tg-flag-deal" checked /></label>
+                  <label class="toggle-row"><span>Автовыдачи</span><input type="checkbox" id="tg-flag-delivery" checked /></label>
+                  <label class="toggle-row"><span>Мало на складе</span><input type="checkbox" id="tg-flag-lowstock" checked /></label>
+                  <label class="toggle-row"><span>Сообщения</span><input type="checkbox" id="tg-flag-msg" /></label>
+                </div>
+                <div class="header-actions">
+                  <button type="button" id="btn-save-telegram" class="btn btn-secondary">Сохранить</button>
+                  <button type="button" id="btn-test-telegram" class="btn btn-accent"><svg class="i"><use href="#i-send" /></svg>Тест уведомления</button>
+                </div>
+              </div>
+            </div>
+
             <div class="card">
               <h3>Автовывод средств</h3>
               <div class="form-stack mt-12">
@@ -1196,7 +1291,7 @@
             <div class="card">
               <div class="card-head">
                 <h3>Стиль интерфейса</h3>
-                <span class="muted-sm">4 локальные темы</span>
+                <span class="muted-sm">5 локальных тем</span>
               </div>
               <div class="theme-cards theme-cards--compact" data-theme-group>
                 <button type="button" class="theme-card active" data-set-theme="obsidian">
@@ -1219,7 +1314,16 @@
                   <span class="tc-title">Изумруд</span>
                   <span class="tc-sub">Сетка · изумруд</span>
                 </button>
+                <button type="button" class="theme-card" data-set-theme="winter">
+                  <span class="tc-preview tc-preview--winter"><i></i><b></b></span>
+                  <span class="tc-title">Арктика</span>
+                  <span class="tc-sub">Зимнее стекло · лёд</span>
+                </button>
               </div>
+              <label class="toggle-row mt-12">
+                <span><svg class="i" style="vertical-align:-2px;margin-right:6px;color:var(--accent)"><use href="#i-snowflake" /></svg>Новогодний снег на фоне</span>
+                <input type="checkbox" id="tg-snow-mode" />
+              </label>
               <hr class="sep" />
               <div class="card-head">
                 <div>

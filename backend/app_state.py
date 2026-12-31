@@ -36,6 +36,7 @@ from engine.utils import (
     mask_secret,
     read_cached_orders,
 )
+from engine.notifier import dispatch_telegram_event, send_telegram_message
 from engine.warehouse import WarehouseManager
 from marketplaces.base import PLATFORMS
 from marketplaces.manager import MarketplaceManager
@@ -46,6 +47,7 @@ SECRET_BACKUP_KEYS = frozenset({
     "cookies",
     "golden_key",
     "api_key",
+    "bot_token",
     "password",
     "token",
     "pin",
@@ -73,12 +75,15 @@ def _strip_secret_keys(obj: Any) -> Any:
 class AppController:
     """Thread-safe controller bridging the Desktop/Mobile UI and MarketplaceManager."""
 
-    VALID_THEMES = ("obsidian", "terminal", "light", "emerald")
+    VALID_THEMES = ("obsidian", "terminal", "light", "emerald", "winter")
     THEME_ALIASES = {
         "raycast": "obsidian",
         "binance": "terminal",
         "apple": "light",
         "supabase": "emerald",
+        "arctic": "winter",
+        "ny": "winter",
+        "newyear": "winter",
     }
     VALID_PERF_MODES = ("auto", "lite", "full")
 
@@ -420,6 +425,7 @@ class AppController:
                 "can_import_console": os.path.exists(os.path.join(console_dir, "config.json")),
                 "theme": self._theme_name(cfg),
                 "perf_mode": self._perf_mode(cfg),
+                "snow_enabled": bool((cfg.get("ui") or {}).get("snow_enabled", False)),
                 "onboarding": self._onboarding_state(cfg),
                 "network": self.get_network_info(include_pin=include_pin),
                 "profiles": [
@@ -464,6 +470,13 @@ class AppController:
             cfg.setdefault("ui", {})["perf_mode"] = raw
             Settings.set("config", cfg)
             return {"ok": True, "perf_mode": raw}
+
+    def set_snow_mode(self, enabled: bool) -> dict:
+        with self.lock:
+            cfg = Settings.get("config")
+            cfg.setdefault("ui", {})["snow_enabled"] = bool(enabled)
+            Settings.set("config", cfg)
+            return {"ok": True, "snow_enabled": bool(enabled)}
 
     @staticmethod
     def _onboarding_state(cfg: dict) -> dict:
@@ -585,6 +598,11 @@ class AppController:
                 "marketplaces": self.marketplaces.list_statuses(),
             }
 
+    def get_marketplaces_overview(self) -> dict:
+        with self.lock:
+            self._require_connected()
+            return self.marketplaces.unified_overview()
+
     def select_marketplace(self, platform: str) -> dict:
         with self.lock:
             active = self.marketplaces.select_platform(platform)
@@ -653,7 +671,13 @@ class AppController:
     def simulate_demo_event(self, kind: str = "random", platform: str | None = None) -> dict:
         with self.lock:
             adapter = self._resolve_adapter(platform)
-            return adapter.simulate_event(kind)
+            res = adapter.simulate_event(kind)
+            if kind in ("deal", "message"):
+                dispatch_telegram_event(
+                    kind,
+                    f"🌊 WaveDesk ({adapter.meta['name']}): новое событие ({kind})",
+                )
+            return res
 
     # --- Warehouse APIs ---
     def warehouse_snapshot(self, search: str = "") -> dict:
@@ -971,9 +995,30 @@ class AppController:
                     banks = [{"id": b.id, "name": b.name} for b in (self.engine.account.get_sbp_bank_members() or [])]
                 except Exception:
                     pass
+            extras_safe = _strip_secret_keys(cfg.get("extras", {}))
+            tg_raw = (cfg.get("extras") or {}).get("telegram_notify") or {}
+            tg_token = str(tg_raw.get("bot_token") or "").strip()
+            extras_safe["telegram_notify"] = {
+                "enabled": bool(tg_raw.get("enabled", False)),
+                "has_token": bool(tg_token),
+                "bot_token_mask": mask_secret(tg_token) if tg_token else "",
+                "chat_id": str(tg_raw.get("chat_id") or "").strip(),
+                "on_deal": bool(tg_raw.get("on_deal", True)),
+                "on_delivery": bool(tg_raw.get("on_delivery", True)),
+                "on_low_stock": bool(tg_raw.get("on_low_stock", True)),
+                "on_message": bool(tg_raw.get("on_message", False)),
+            }
+            ar_raw = (cfg.get("extras") or {}).get("auto_reprice") or {}
+            extras_safe["auto_reprice"] = {
+                "enabled": bool(ar_raw.get("enabled", False)),
+                "step_rub": max(1, int(ar_raw.get("step_rub", 1) or 1)),
+                "min_price": max(1, int(ar_raw.get("min_price", 50) or 50)),
+                "interval": max(300, int(ar_raw.get("interval", 1800) or 1800)),
+                "last_run": str(ar_raw.get("last_run") or ""),
+            }
             return {
                 "config": cfg["playerok"],
-                "extras": cfg.get("extras", {}),
+                "extras": extras_safe,
                 "ui": cfg.get("ui", {}),
                 "messages": Settings.get("messages") or {},
                 "auto_deliveries": Settings.get("auto_deliveries") or [],
@@ -1093,7 +1138,177 @@ class AppController:
             if self.engine is not None:
                 self.engine.reload_configs()
             self.marketplaces.add_log("INFO", "Обновлены чёрный список и график работы")
-            return {"ok": True, "extras": extras, "ui": cfg.get("ui", {})}
+            return {"ok": True, "extras": _strip_secret_keys(extras), "ui": cfg.get("ui", {})}
+
+    def update_reprice_settings(self, payload: dict[str, Any]) -> dict:
+        with self.lock:
+            self._require_connected()
+            cfg = Settings.get("config")
+            extras = cfg.setdefault("extras", {})
+            ar = extras.setdefault("auto_reprice", {})
+            if "enabled" in payload:
+                ar["enabled"] = bool(payload["enabled"])
+            if "step_rub" in payload:
+                ar["step_rub"] = max(1, min(500, int(payload["step_rub"] or 1)))
+            if "min_price" in payload:
+                ar["min_price"] = max(1, int(payload["min_price"] or 50))
+            if "interval" in payload:
+                ar["interval"] = max(300, int(payload["interval"] or 1800))
+            Settings.set("config", cfg)
+            self.marketplaces.add_log(
+                "AUTO",
+                f"🎯 Автоцена: {'вкл' if ar.get('enabled') else 'выкл'} (шаг -{ar.get('step_rub', 1)} ₽, мин. {ar.get('min_price', 50)} ₽)",
+            )
+            return {"ok": True, "auto_reprice": ar}
+
+    def run_auto_reprice_now(self, platform: str | None = None, step_rub: int | None = None, min_price: int | None = None) -> dict:
+        """Smart auto-repricing: undercuts lowest competitor by step_rub without dropping below min_price."""
+        with self.lock:
+            self._require_connected()
+            cfg = Settings.get("config") or {}
+            ar = (cfg.get("extras") or {}).get("auto_reprice") or {}
+            step = max(1, int(step_rub if step_rub is not None else (ar.get("step_rub") or 1)))
+            floor = max(1, int(min_price if min_price is not None else (ar.get("min_price") or 50)))
+
+            target = (platform or self.marketplaces.active_platform or "playerok").strip().lower()
+            if target == "all":
+                adapters = [self.marketplaces.get_adapter(p) for p in PLATFORMS if self.marketplaces.is_platform_connected(p)]
+            else:
+                adapters = [self._resolve_adapter(target)]
+
+            checked = 0
+            updated = 0
+            skipped = 0
+            changes: list[dict[str, Any]] = []
+
+            for ad in adapters:
+                items = ad.list_items("APPROVED")
+                for it in items:
+                    checked += 1
+                    item_id = str(it.get("id") or "")
+                    cur_price = int(round(float(it.get("price") or 0)))
+                    if not item_id or cur_price <= 0:
+                        skipped += 1
+                        continue
+                    try:
+                        mkt = ad.market_check(item_id)
+                    except Exception:
+                        skipped += 1
+                        continue
+                    min_comp = mkt.get("min_price")
+                    if min_comp is None:
+                        skipped += 1
+                        continue
+                    desired = max(floor, int(round(float(min_comp))) - step)
+                    if desired < cur_price and desired >= floor:
+                        try:
+                            ad.update_item(
+                                item_id,
+                                str(it.get("name") or ""),
+                                desired,
+                                str(it.get("description") or ""),
+                            )
+                            updated += 1
+                            changes.append({
+                                "platform": ad.platform,
+                                "item_id": item_id,
+                                "name": str(it.get("name") or item_id),
+                                "old_price": cur_price,
+                                "new_price": desired,
+                                "min_competitor": float(min_comp),
+                            })
+                        except Exception:
+                            skipped += 1
+                    else:
+                        skipped += 1
+
+            now_str = time.strftime("%H:%M:%S")
+            cfg.setdefault("extras", {}).setdefault("auto_reprice", {})["last_run"] = now_str
+            Settings.set("config", cfg)
+            self.marketplaces.add_log(
+                "AUTO",
+                f"🎯 Автоцена ({target}): проверено {checked}, обновлено {updated} (порог ≥ {floor} ₽)",
+            )
+            return {
+                "ok": True,
+                "platform": target,
+                "checked": checked,
+                "updated": updated,
+                "skipped": skipped,
+                "step_rub": step,
+                "min_price": floor,
+                "last_run": now_str,
+                "changes": changes,
+            }
+
+    def update_telegram_settings(self, payload: dict[str, Any]) -> dict:
+        with self.lock:
+            self._require_connected()
+            cfg = Settings.get("config")
+            tg = cfg.setdefault("extras", {}).setdefault("telegram_notify", {})
+            if "enabled" in payload:
+                tg["enabled"] = bool(payload["enabled"])
+            if "bot_token" in payload:
+                raw_tok = str(payload["bot_token"] or "").strip()
+                if payload.get("clear_token"):
+                    tg["bot_token"] = ""
+                elif raw_tok and "•" not in raw_tok:
+                    tg["bot_token"] = raw_tok
+            if "chat_id" in payload:
+                tg["chat_id"] = str(payload["chat_id"] or "").strip()
+            for k in ("on_deal", "on_delivery", "on_low_stock", "on_message"):
+                if k in payload:
+                    tg[k] = bool(payload[k])
+            Settings.set("config", cfg)
+            tok = str(tg.get("bot_token") or "").strip()
+            self.marketplaces.add_log(
+                "INFO",
+                f"✈️ Telegram-уведомления: {'включены' if tg.get('enabled') else 'выключены'}",
+            )
+            return {
+                "ok": True,
+                "telegram_notify": {
+                    "enabled": bool(tg.get("enabled", False)),
+                    "has_token": bool(tok),
+                    "bot_token_mask": mask_secret(tok) if tok else "",
+                    "chat_id": str(tg.get("chat_id") or "").strip(),
+                    "on_deal": bool(tg.get("on_deal", True)),
+                    "on_delivery": bool(tg.get("on_delivery", True)),
+                    "on_low_stock": bool(tg.get("on_low_stock", True)),
+                    "on_message": bool(tg.get("on_message", False)),
+                },
+            }
+
+    def test_telegram_alert(self, payload: dict[str, Any] | None = None) -> dict:
+        with self.lock:
+            self._require_connected()
+            body = payload or {}
+            cfg = Settings.get("config") or {}
+            tg = (cfg.get("extras") or {}).get("telegram_notify") or {}
+            raw_tok = str(body.get("bot_token") or "").strip()
+            token = raw_tok if (raw_tok and "•" not in raw_tok) else str(tg.get("bot_token") or "").strip()
+            chat_id = str(body.get("chat_id") or tg.get("chat_id") or "").strip()
+
+            if not token or not chat_id:
+                active = self.marketplaces.get_adapter(self.marketplaces.active_platform)
+                if active.connected and active.mode == "demo":
+                    self.marketplaces.add_log("INFO", "✈️ Демо-тест Telegram: уведомление сформировано (для реальной отправки укажите Bot Token и Chat ID)")
+                    return {
+                        "ok": True,
+                        "demo": True,
+                        "message": "Демо-режим: уведомление проверено. Укажите Bot Token и Chat ID для реальной отправки в Telegram.",
+                    }
+                raise ValueError("Укажите Bot Token и Chat ID для отправки тестового уведомления")
+
+        ok, msg = send_telegram_message(
+            token,
+            chat_id,
+            f"🌊 {APP_NAME} v{VERSION} подключён! Уведомления о сделках и складе активны.",
+        )
+        if not ok:
+            raise RuntimeError(msg)
+        self.marketplaces.add_log("INFO", "✈️ Тестовое уведомление успешно отправлено в Telegram")
+        return {"ok": True, "demo": False, "message": msg}
 
     def add_auto_delivery(self, keyphrases: list[str], piece: bool, goods: list[str], message: list[str]) -> dict:
         with self.lock:
@@ -1340,8 +1555,11 @@ class AppController:
                         k: v for k, v in mp_in["ggsel"].items()
                         if k in ("auto_deliver",)
                     })
-            if "extras" in safe_cfg:
+            if "extras" in safe_cfg and isinstance(safe_cfg["extras"], dict):
+                prev_tg_tok = str(((cfg.get("extras") or {}).get("telegram_notify") or {}).get("bot_token") or "")
                 cfg["extras"] = safe_cfg["extras"]
+                if prev_tg_tok:
+                    cfg["extras"].setdefault("telegram_notify", {})["bot_token"] = prev_tg_tok
             if "ui" in safe_cfg:
                 cfg["ui"].update(safe_cfg["ui"])
             Settings.set("config", cfg)

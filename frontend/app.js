@@ -19,6 +19,10 @@ const state = {
   theme: "obsidian",
   perfMode: "auto",
   effectivePerf: "full",
+  snowEnabled: false,
+  cmdPaletteIdx: 0,
+  cmdPaletteItems: [],
+  lastOvSig: "",
   bootDone: false,
   lanLocked: false,
   networkInfo: null,
@@ -230,6 +234,9 @@ const THEME_ALIASES = {
   binance: "terminal",
   apple: "light",
   supabase: "emerald",
+  arctic: "winter",
+  ny: "winter",
+  newyear: "winter",
 };
 
 const THEME_META = {
@@ -237,6 +244,7 @@ const THEME_META = {
   terminal: { label: "Терминал", color: "#0b0e11" },
   light: { label: "Светлая", color: "#f5f5f7" },
   emerald: { label: "Изумруд", color: "#111111" },
+  winter: { label: "Арктика", color: "#060b14" },
 };
 
 const VIEW_TITLES = {
@@ -291,6 +299,20 @@ function applyPerfMode(mode, persist = false) {
   }
 }
 
+function applySnowMode(enabled, persist = false) {
+  const on = Boolean(enabled);
+  state.snowEnabled = on;
+  document.documentElement.dataset.snow = on ? "on" : "off";
+  const chk = document.getElementById("tg-snow-mode");
+  if (chk) chk.checked = on;
+  try {
+    localStorage.setItem("pw_snow", on ? "1" : "0");
+  } catch (e) {}
+  if (persist) {
+    api("/api/ui/snow", { method: "POST", body: JSON.stringify({ snow_enabled: on }) }).catch(() => {});
+  }
+}
+
 function applyTheme(theme, persist = false) {
   const mapped = THEME_ALIASES[theme] || theme;
   const key = THEME_META[mapped] ? mapped : "obsidian";
@@ -304,6 +326,9 @@ function applyTheme(theme, persist = false) {
   document.querySelectorAll("[data-set-theme]").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.setTheme === key);
   });
+  if (persist && key === "winter" && !state.snowEnabled && state.effectivePerf !== "lite") {
+    applySnowMode(true, true);
+  }
   if (persist) {
     api("/api/ui/theme", { method: "POST", body: JSON.stringify({ theme: key }) }).catch(() => {});
   }
@@ -707,6 +732,9 @@ async function initAuthScreen() {
   if (auth.perf_mode) {
     applyPerfMode(auth.perf_mode, false);
   }
+  if (typeof auth.snow_enabled === "boolean") {
+    applySnowMode(auth.snow_enabled, false);
+  }
   if (auth.marketplaces || auth.active_platform) {
     updateMarketplacesState(auth.marketplaces, auth.active_platform);
   }
@@ -890,6 +918,9 @@ async function loadDashboard(renderLogs = true) {
     }
     if (d.network) {
       updateNetworkBanner(d.network);
+    }
+    if (d.overview) {
+      renderMarketplaceOverview(d.overview);
     }
     updateAccountHeader(d.account);
     state.soundAlerts = Boolean(d.ui?.sound_alerts ?? true);
@@ -1487,6 +1518,38 @@ async function loadAutomation() {
     document.getElementById("inp-sched-start").value = ws.start_hour ?? 9;
     document.getElementById("inp-sched-end").value = ws.end_hour ?? 23;
     document.getElementById("inp-sched-msg").value = ws.off_hours_message || "";
+
+    // v1.4.0 Smart Auto-Repricing
+    const ar = ex.auto_reprice || {};
+    const arEn = document.getElementById("tg-reprice-enabled");
+    if (arEn) arEn.checked = Boolean(ar.enabled);
+    const arStep = document.getElementById("inp-reprice-step");
+    if (arStep) arStep.value = ar.step_rub ?? 1;
+    const arMin = document.getElementById("inp-reprice-min");
+    if (arMin) arMin.value = ar.min_price ?? 50;
+    const arLast = document.getElementById("reprice-last-info");
+    if (arLast) {
+      arLast.textContent = ar.last_run
+        ? `Последний запуск: ${ar.last_run}`
+        : "Последний запуск: ещё не запускалась";
+    }
+
+    // v1.4.0 Telegram Notifications
+    const tg = ex.telegram_notify || {};
+    const tgEn = document.getElementById("tg-notify-enabled");
+    if (tgEn) tgEn.checked = Boolean(tg.enabled);
+    const tgTok = document.getElementById("inp-tg-token");
+    if (tgTok) {
+      tgTok.value = "";
+      tgTok.placeholder = tg.has_token ? `Сохранён (${tg.bot_token_mask || "••••"})` : "123456:ABC...";
+    }
+    const tgCid = document.getElementById("inp-tg-chatid");
+    if (tgCid) tgCid.value = tg.chat_id || "";
+    const setChk = (id, v) => { const el = document.getElementById(id); if (el) el.checked = Boolean(v); };
+    setChk("tg-flag-deal", tg.on_deal ?? true);
+    setChk("tg-flag-delivery", tg.on_delivery ?? true);
+    setChk("tg-flag-lowstock", tg.on_low_stock ?? true);
+    setChk("tg-flag-msg", tg.on_message ?? false);
 
     renderSelectedFilterList();
 
@@ -2368,6 +2431,167 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
   };
 
+  // v1.4.0 Smart Auto-Repricing & Telegram Alerts & Overview & Command Palette bindings
+  document.getElementById("ov-platforms-grid")?.addEventListener("click", (ev) => {
+    const tile = ev.target.closest("[data-ov-mp]");
+    if (!tile) return;
+    const mp = tile.dataset.ovMp;
+    const info = state.marketplaces[mp];
+    if (info && info.connected) {
+      selectPlatform(mp);
+    } else {
+      openMpModal(mp);
+    }
+  });
+
+  const runRepriceAction = async (btnEl) => {
+    try {
+      await withLoading(btnEl, async () => {
+        const step = Number(document.getElementById("inp-reprice-step")?.value || 1);
+        const floor = Number(document.getElementById("inp-reprice-min")?.value || 50);
+        const r = await api("/api/automation/reprice/run", {
+          method: "POST",
+          body: JSON.stringify({ platform: "all", step_rub: step, min_price: floor }),
+        });
+        const infoEl = document.getElementById("reprice-last-info");
+        if (infoEl && r.last_run) infoEl.textContent = `Последний запуск: ${r.last_run} (обновлено ${r.updated} из ${r.checked})`;
+        toast(
+          r.updated > 0
+            ? `Автоцена: обновлено ${r.updated} лот(ов) из ${r.checked} (порог ≥ ${r.min_price} ₽)`
+            : `Автоцена: проверено ${r.checked} лот(ов) — цены уже оптимальны`
+        );
+        loadDashboard(true);
+        if (state.view === "items") loadItems();
+      });
+    } catch (e) {
+      toast(e.message, true);
+    }
+  };
+
+  const btnDashReprice = document.getElementById("btn-dash-reprice");
+  if (btnDashReprice) btnDashReprice.onclick = () => runRepriceAction(btnDashReprice);
+  const btnRunReprice = document.getElementById("btn-run-reprice-now");
+  if (btnRunReprice) btnRunReprice.onclick = () => runRepriceAction(btnRunReprice);
+
+  const btnSaveReprice = document.getElementById("btn-save-reprice");
+  if (btnSaveReprice) {
+    btnSaveReprice.onclick = async () => {
+      try {
+        await api("/api/automation/reprice/save", {
+          method: "POST",
+          body: JSON.stringify({
+            enabled: Boolean(document.getElementById("tg-reprice-enabled")?.checked),
+            step_rub: Number(document.getElementById("inp-reprice-step")?.value || 1),
+            min_price: Number(document.getElementById("inp-reprice-min")?.value || 50),
+          }),
+        });
+        toast("Настройки умной автоцены сохранены");
+      } catch (e) {
+        toast(e.message, true);
+      }
+    };
+  }
+
+  const btnSaveTg = document.getElementById("btn-save-telegram");
+  if (btnSaveTg) {
+    btnSaveTg.onclick = async () => {
+      try {
+        const r = await api("/api/telegram/settings", {
+          method: "POST",
+          body: JSON.stringify({
+            enabled: Boolean(document.getElementById("tg-notify-enabled")?.checked),
+            bot_token: document.getElementById("inp-tg-token")?.value || "",
+            chat_id: document.getElementById("inp-tg-chatid")?.value || "",
+            on_deal: Boolean(document.getElementById("tg-flag-deal")?.checked),
+            on_delivery: Boolean(document.getElementById("tg-flag-delivery")?.checked),
+            on_low_stock: Boolean(document.getElementById("tg-flag-lowstock")?.checked),
+            on_message: Boolean(document.getElementById("tg-flag-msg")?.checked),
+          }),
+        });
+        const tokInp = document.getElementById("inp-tg-token");
+        if (tokInp && r.telegram_notify?.has_token) {
+          tokInp.value = "";
+          tokInp.placeholder = `Сохранён (${r.telegram_notify.bot_token_mask || "••••"})`;
+        }
+        toast("Настройки Telegram-уведомлений сохранены");
+      } catch (e) {
+        toast(e.message, true);
+      }
+    };
+  }
+
+  const btnTestTg = document.getElementById("btn-test-telegram");
+  if (btnTestTg) {
+    btnTestTg.onclick = async () => {
+      try {
+        await withLoading(btnTestTg, async () => {
+          const r = await api("/api/telegram/test", {
+            method: "POST",
+            body: JSON.stringify({
+              bot_token: document.getElementById("inp-tg-token")?.value || "",
+              chat_id: document.getElementById("inp-tg-chatid")?.value || "",
+            }),
+          });
+          toast(r.message || "Тест Telegram выполнен");
+        });
+      } catch (e) {
+        toast(e.message, true);
+      }
+    };
+  }
+
+  const tgSnowChk = document.getElementById("tg-snow-mode");
+  if (tgSnowChk) {
+    try {
+      const cachedSnow = localStorage.getItem("pw_snow");
+      if (cachedSnow !== null) applySnowMode(cachedSnow === "1", false);
+    } catch (e) {}
+    tgSnowChk.onchange = () => {
+      applySnowMode(tgSnowChk.checked, true);
+      toast(tgSnowChk.checked ? "Новогодний снег включён" : "Снег отключён");
+    };
+  }
+
+  const btnCmd = document.getElementById("btn-cmd-palette");
+  if (btnCmd) btnCmd.onclick = () => openCmdPalette();
+  const cmdBack = document.getElementById("cmd-palette-backdrop");
+  if (cmdBack) {
+    cmdBack.onclick = (ev) => {
+      if (ev.target.id === "cmd-palette-backdrop") closeCmdPalette();
+    };
+  }
+  const cmdInp = document.getElementById("cmd-palette-input");
+  if (cmdInp) {
+    cmdInp.oninput = () => renderCmdPalette(cmdInp.value);
+    cmdInp.onkeydown = (ev) => {
+      if (ev.key === "ArrowDown") {
+        ev.preventDefault();
+        state.cmdPaletteIdx = Math.min(state.cmdPaletteItems.length - 1, state.cmdPaletteIdx + 1);
+        highlightCmdSelection();
+      } else if (ev.key === "ArrowUp") {
+        ev.preventDefault();
+        state.cmdPaletteIdx = Math.max(0, state.cmdPaletteIdx - 1);
+        highlightCmdSelection();
+      } else if (ev.key === "Enter") {
+        ev.preventDefault();
+        const item = state.cmdPaletteItems[state.cmdPaletteIdx];
+        if (item) {
+          closeCmdPalette();
+          item.run();
+        }
+      }
+    };
+  }
+  document.getElementById("cmd-palette-list")?.addEventListener("click", (ev) => {
+    const btn = ev.target.closest("[data-cmd-idx]");
+    if (!btn) return;
+    const item = state.cmdPaletteItems[Number(btn.dataset.cmdIdx)];
+    if (item) {
+      closeCmdPalette();
+      item.run();
+    }
+  });
+
   document.getElementById("btn-save-filters").onclick = async () => {
     const target = document.getElementById("fl-target").value;
     const allFlag = document.getElementById("tg-fl-all").checked;
@@ -2647,7 +2871,23 @@ document.addEventListener("DOMContentLoaded", async () => {
     const tag = (document.activeElement?.tagName || "").toLowerCase();
     const inField = tag === "input" || tag === "textarea" || tag === "select";
 
+    if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "k") {
+      if (!document.getElementById("app-shell")?.classList.contains("hidden")) {
+        ev.preventDefault();
+        if (document.getElementById("cmd-palette-backdrop")?.classList.contains("hidden")) {
+          openCmdPalette();
+        } else {
+          closeCmdPalette();
+        }
+      }
+      return;
+    }
+
     if (ev.key === "Escape") {
+      if (!document.getElementById("cmd-palette-backdrop")?.classList.contains("hidden")) {
+        closeCmdPalette();
+        return;
+      }
       if (!document.getElementById("mp-connect-backdrop").classList.contains("hidden")) {
         closeMpModal();
         return;
@@ -3162,4 +3402,129 @@ function positionTour() {
 
   card.style.top = `${cTop}px`;
   card.style.left = `${cLeft}px`;
+}
+
+
+// --- v1.4.0 UNIFIED 3-MARKETPLACE OVERVIEW & COMMAND PALETTE (Ctrl+K) ---
+function renderMarketplaceOverview(ov) {
+  if (!ov || !Array.isArray(ov.platforms)) return;
+  const sig = JSON.stringify([ov.total_balance, ov.connected_count, ov.platforms.map((p) => [p.id, p.connected, p.active, p.mode, p.balance, p.deals_new])]);
+  if (state.lastOvSig === sig) return;
+  state.lastOvSig = sig;
+
+  const totalEl = document.getElementById("ov-total-balance");
+  const badgeEl = document.getElementById("ov-connected-badge");
+  const gridEl = document.getElementById("ov-platforms-grid");
+  if (totalEl) totalEl.textContent = `${Math.round(Number(ov.total_balance || 0)).toLocaleString("ru-RU")} ₽`;
+  if (badgeEl) {
+    badgeEl.textContent = `${ov.connected_count || 0} из ${ov.total_platforms || 3} онлайн`;
+    badgeEl.className = `badge ${(ov.connected_count || 0) > 0 ? "badge-ok" : "badge-warn"}`;
+  }
+  if (!gridEl) return;
+
+  gridEl.innerHTML = ov.platforms
+    .map((p) => {
+      const dotMode = p.connected ? (p.mode === "live" ? "live" : "demo") : "off";
+      const modeLbl = p.connected ? (p.mode === "live" ? "Live" : "Демо") : "Выкл";
+      const badgeCls = p.connected ? (p.mode === "live" ? "badge-ok" : "badge-demo") : "badge-warn";
+      const balTxt = p.connected ? `${Math.round(Number(p.balance || 0)).toLocaleString("ru-RU")} ₽` : "Подключить";
+      const subTxt = p.connected
+        ? `@${p.username || p.id} · сделок: ${p.deals_new || 0}`
+        : "Нажмите для настройки";
+      return `
+        <button type="button" class="ov-mp-tile ${p.active ? "active" : ""}" data-ov-mp="${escapeHtml(p.id)}">
+          <div class="ov-mp-top">
+            <span class="ov-mp-name"><span class="mp-dot mp-dot--${dotMode}"></span>${escapeHtml(p.name)}</span>
+            <span class="badge ${badgeCls}">${modeLbl}</span>
+          </div>
+          <div class="ov-mp-bal">${escapeHtml(balTxt)}</div>
+          <div class="muted-sm">${escapeHtml(subTxt)}</div>
+        </button>
+      `;
+    })
+    .join("");
+}
+
+function getCmdPaletteCatalog() {
+  return [
+    { cat: "Раздел", icon: "activity", title: "Монитор продаж и автовыдачи", keys: "monitor dashboard главная", run: () => switchView("dashboard") },
+    { cat: "Раздел", icon: "warehouse", title: "Умный склад и полки", keys: "warehouse склад ключи", run: () => switchView("warehouse") },
+    { cat: "Раздел", icon: "message", title: "Чаты с покупателями", keys: "chats чаты сообщения", run: () => switchView("chats") },
+    { cat: "Раздел", icon: "receipt", title: "Сделки и заказы", keys: "deals сделки заказы", run: () => switchView("deals") },
+    { cat: "Раздел", icon: "tag", title: "Товары и Шпион рынка", keys: "items рынок товары цены", run: () => switchView("items") },
+    { cat: "Раздел", icon: "star", title: "Отзывы, прибыль и ROI", keys: "reviews profit прибыль roi", run: () => switchView("reviews") },
+    { cat: "Раздел", icon: "zap", title: "Автоматизация, автоцена и Telegram", keys: "automation автоцена telegram бот", run: () => switchView("automation") },
+    { cat: "Раздел", icon: "user", title: "Профиль, бэкап, темы и Lite-режим", keys: "profile система бэкап lite", run: () => switchView("profile") },
+
+    { cat: "Площадка", icon: "globe", title: "Переключиться на Playerok", keys: "playerok плеерок", run: () => selectPlatform("playerok") },
+    { cat: "Площадка", icon: "globe", title: "Переключиться на FunPay", keys: "funpay фанпей", run: () => selectPlatform("funpay") },
+    { cat: "Площадка", icon: "globe", title: "Переключиться на GGSel", keys: "ggsel ггсел digiseller", run: () => selectPlatform("ggsel") },
+    { cat: "Площадка", icon: "plus", title: "Подключить или настроить площадки", keys: "connect площадки", run: () => openMpModal() },
+
+    { cat: "Действие", icon: "chart", title: "Запустить умную автоцену (−1 ₽)", keys: "reprice автоцена демпинг цены", run: () => document.getElementById("btn-dash-reprice")?.click() },
+    { cat: "Действие", icon: "arrow-up", title: "Поднять все активные лоты", keys: "bump поднять лоты", run: () => document.getElementById("btn-bump-now")?.click() },
+    { cat: "Действие", icon: "smartphone", title: "Доступ с телефона (QR и PIN)", keys: "qr pin lan телефон android iphone", run: () => openQrModal() },
+    { cat: "Действие", icon: "shield", title: "Проверить систему (Диагностика)", keys: "diagnostics диагностика проверка", run: () => { switchView("profile"); document.getElementById("btn-run-diag")?.click(); } },
+    { cat: "Действие", icon: "download", title: "Скачать безопасную резервную копию", keys: "backup бэкап копия", run: () => document.getElementById("btn-export-backup")?.click() },
+    { cat: "Действие", icon: "pause", title: "Пауза / Возобновить автоматизацию", keys: "pause пауза стоп", run: () => document.getElementById("btn-toggle-pause")?.click() },
+
+    { cat: "Тема", icon: "palette", title: "Тема: Арктика (Зимнее стекло)", keys: "winter arctic арктика зима снег", run: () => { applyTheme("winter", true); toast("Тема: Арктика"); } },
+    { cat: "Тема", icon: "palette", title: "Тема: Обсидиан", keys: "obsidian обсидиан", run: () => { applyTheme("obsidian", true); toast("Тема: Обсидиан"); } },
+    { cat: "Тема", icon: "palette", title: "Тема: Терминал", keys: "terminal терминал золото", run: () => { applyTheme("terminal", true); toast("Тема: Терминал"); } },
+    { cat: "Тема", icon: "palette", title: "Тема: Светлая студия", keys: "light светлая", run: () => { applyTheme("light", true); toast("Тема: Светлая"); } },
+    { cat: "Тема", icon: "palette", title: "Тема: Изумруд", keys: "emerald изумруд", run: () => { applyTheme("emerald", true); toast("Тема: Изумруд"); } },
+    { cat: "Эффекты", icon: "snowflake", title: "Включить / Выключить новогодний снег", keys: "snow снег зима", run: () => { applySnowMode(!state.snowEnabled, true); toast(state.snowEnabled ? "Новогодний снег включён" : "Снег отключён"); } },
+    { cat: "Графика", icon: "cpu", title: "Включить Лёгкий режим (для слабых ПК)", keys: "lite perf лёгкий слабый", run: () => { applyPerfMode("lite", true); toast("Включён Лёгкий режим (Lite)"); } },
+    { cat: "Графика", icon: "cpu", title: "Включить Полный режим анимаций", keys: "full perf полный анимации", run: () => { applyPerfMode("full", true); toast("Включён Полный режим"); } },
+  ];
+}
+
+function openCmdPalette() {
+  const back = document.getElementById("cmd-palette-backdrop");
+  const inp = document.getElementById("cmd-palette-input");
+  if (!back || !inp) return;
+  back.classList.remove("hidden");
+  inp.value = "";
+  renderCmdPalette("");
+  setTimeout(() => inp.focus(), 30);
+}
+
+function closeCmdPalette() {
+  document.getElementById("cmd-palette-backdrop")?.classList.add("hidden");
+}
+
+function renderCmdPalette(query) {
+  const q = String(query || "").trim().toLowerCase();
+  const all = getCmdPaletteCatalog();
+  const filtered = q
+    ? all.filter((it) => `${it.title} ${it.cat} ${it.keys}`.toLowerCase().includes(q))
+    : all;
+  state.cmdPaletteItems = filtered;
+  state.cmdPaletteIdx = 0;
+
+  const box = document.getElementById("cmd-palette-list");
+  if (!box) return;
+  if (!filtered.length) {
+    box.innerHTML = `<div class="muted-sm" style="padding:14px;text-align:center">Ничего не найдено</div>`;
+    return;
+  }
+  box.innerHTML = filtered
+    .map(
+      (it, idx) => `
+      <button type="button" class="cmd-item ${idx === 0 ? "selected" : ""}" data-cmd-idx="${idx}">
+        <span class="cmd-item-left">${icon(it.icon)}<span>${escapeHtml(it.title)}</span></span>
+        <span class="cmd-item-cat">${escapeHtml(it.cat)}</span>
+      </button>
+    `
+    )
+    .join("");
+}
+
+function highlightCmdSelection() {
+  const items = document.querySelectorAll("#cmd-palette-list .cmd-item");
+  items.forEach((el, idx) => {
+    const sel = idx === state.cmdPaletteIdx;
+    el.classList.toggle("selected", sel);
+    if (sel) el.scrollIntoView({ block: "nearest" });
+  });
 }

@@ -147,6 +147,51 @@ class MarketplaceManager:
     def list_statuses(self) -> list[dict[str, Any]]:
         return [self.adapters[p].status() for p in PLATFORMS]
 
+    def unified_overview(self) -> dict[str, Any]:
+        """Aggregated balance, activity, and status across Playerok, Funpay, and GGSEL."""
+        cached = read_cached_orders()
+        wh = self.warehouse.snapshot()
+        total_balance = 0.0
+        total_available = 0.0
+        connected_count = 0
+        platforms_list: list[dict[str, Any]] = []
+
+        for p in PLATFORMS:
+            ad = self.adapters[p]
+            acc = ad.account_summary() if ad.connected else None
+            bal = (acc or {}).get("balance") or {}
+            val = float(bal.get("value") or 0.0)
+            avail = float(bal.get("available") or 0.0)
+            if ad.connected:
+                connected_count += 1
+                total_balance += val
+                total_available += avail
+            src_m = ad.engine.metrics if isinstance(ad, PlayerokAdapter) and ad.engine else ad.metrics
+            p_stats = get_stats(cached, platform=p).get("all") or {}
+            platforms_list.append({
+                "id": p,
+                "name": ad.meta["name"],
+                "connected": ad.connected,
+                "mode": ad.mode,
+                "active": p == self.active_platform,
+                "username": (acc or {}).get("username") or "",
+                "balance": round(val, 2),
+                "available": round(avail, 2),
+                "deals_new": int(src_m.get("deals_new", 0)),
+                "auto_deliveries": int(src_m.get("auto_deliveries", 0)),
+                "net_profit": float(p_stats.get("net_profit", 0.0)),
+            })
+
+        return {
+            "total_balance": round(total_balance, 2),
+            "total_available": round(total_available, 2),
+            "connected_count": connected_count,
+            "total_platforms": len(PLATFORMS),
+            "total_stock": int(wh.get("total_stock", 0)),
+            "total_issued": int(wh.get("total_issued", 0)),
+            "platforms": platforms_list,
+        }
+
     def _merged_metrics(self, platform: str | None = None) -> dict[str, int]:
         keys = (
             "messages_in",
@@ -202,6 +247,7 @@ class MarketplaceManager:
             "active_platform": self.active_platform,
             "platform": target_platform,
             "marketplaces": self.list_statuses(),
+            "overview": self.unified_overview(),
             "account": connected_ad.account_summary() if connected_ad else None,
             "listener_error": (
                 connected_ad.engine.listener_error
